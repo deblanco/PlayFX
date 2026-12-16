@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Converts a Practical-RIFE model (hzwer, MIT) to Core ML, for `psrp rife` (docs/FRAME_INTERPOLATION.md, "RIFE").
+"""Converts a Practical-RIFE model (hzwer, MIT) to Core ML: the models the "RIFE" frame-interpolation engine ships
+(Models/RIFE, see its README.PlayFX) and the ones `psrp rife` measures (docs/FRAME_INTERPOLATION.md, "RIFE").
 
-A build-time tool: nothing here ships. It needs torch, coremltools (BSD) and numpy < 2.3 (coremltools 9 casts
+A build-time tool: the script doesn't ship, the models it makes do (compiled). It needs torch, coremltools (BSD) and numpy < 2.3 (coremltools 9 casts
 one-element arrays to ints, which later numpy refuses), and a model folder from Practical-RIFE's
 README ("Trained Model"; code and weights are MIT): its `train_log` with `IFNet_HDv3.py` and `flownet.pkl`. The model
 code is imported from there, not copied here; its one missing import, the backward warp, is ours below.

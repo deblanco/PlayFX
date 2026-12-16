@@ -24,6 +24,7 @@ export const profileSettings = (s: Settings): ProfileSettings => ({
   deband: s.deband,
   mlUpscale: s.mlUpscale,
   frameInterpolation: s.frameInterpolation,
+  interpolationEngine: s.interpolationEngine,
   latencyProfile: s.latencyProfile,
   colorMatrix: s.colorMatrix,
   colorRange: s.colorRange,
@@ -102,7 +103,7 @@ export const profileSummary = (profile: Profile): string => {
     parts.push(s.upscaler === "metalfx" ? "MetalFX" : "bilinear")
     if (s.sharpness > 0) parts.push(`sharpness ${String(Math.round(s.sharpness * 100) / 100)}`)
     if (s.mlUpscale) parts.push("ML upscaling")
-    if (s.frameInterpolation) parts.push("Frame interpolation")
+    if (s.frameInterpolation) parts.push(s.interpolationEngine === "rife" ? "Frame interpolation (RIFE)" : "Frame interpolation")
     if (s.latencyProfile === "lowest") parts.push("lowest delay")
     if (s.latencyProfile === "smoothest") parts.push("smoothest")
     if (s.deblock > 0 || s.deband > 0) parts.push("cleanup")

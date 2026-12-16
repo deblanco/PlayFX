@@ -135,6 +135,7 @@ export const renderParams = (settings: Settings): RenderParams => {
     chroma: picture.chroma,
     accurateColor: picture.accurateColor,
     latencyProfile: settings.latencyProfile,
+    interpolationEngine: settings.interpolationEngine,
   }
 }
 
@@ -279,7 +280,10 @@ const interpolationRow = (status: RendererStatus, missedRate: number): StatRow |
     case "on": {
       const made = Math.round(pacing.generatedFps)
       const missed = missedRate > 0 ? ` (${perSecond(missedRate)} missed)` : ""
-      return statRow("Frame interpolation", `${String(made)}/s`, `+${String(made)} generated${missed}`,
+      // Which engine, when RIFE is picked: RIFE itself, or VideoToolbox standing in (too slow here, or failed).
+      const rife = pacing.engine === "rife" ? " · RIFE" : pacing.rifeFallback === "tooSlow" ? " · RIFE too slow, VideoToolbox"
+        : pacing.rifeFallback === "" ? "" : " · VideoToolbox"
+      return statRow("Frame interpolation", `${String(made)}/s${rife}`, `+${String(made)} generated${missed}${rife}`,
         made === 0 || missedRate >= missedWarnRate)
     }
   }
@@ -503,6 +507,8 @@ export interface Capabilities {
   readonly ml: boolean
   /** Frame interpolation, "Frame interpolation" (macOS 26+). */
   readonly interpolation: boolean
+  /** RIFE as frame interpolation's engine (its models, macOS 15, where frame interpolation can run). */
+  readonly rife: boolean
 }
 
 /** ML super-resolution takes every stream resolution (1080p in two tiles) where the Mac supports it. */
@@ -549,6 +555,20 @@ export const interpolationReason = (status: RendererStatus): string | undefined 
         ? `No images in between: ${String(Math.round(pacing.streamFps))} fps on a ${String(Math.round(pacing.displayHz))} Hz screen.`
         : undefined
     default: return undefined
+  }
+}
+
+/** Why RIFE, picked, isn't making the stream's images (VideoToolbox is), for its choice in Settings; undefined while it
+ * is, when it isn't picked, and with no stream. */
+export const rifeReason = (status: RendererStatus): string | undefined => {
+  const pacing = status.pacing
+  if (!status.stream.active || pacing === null) return undefined
+  switch (pacing.rifeFallback) {
+    case "tooSlow":
+      return `This Mac can’t make RIFE’s images in time for this game (${String(Math.round(pacing.rifeFallbackMs))} ms an image), so VideoToolbox is making them. To try RIFE again, pick VideoToolbox, then RIFE.`
+    case "failed": return "RIFE failed several times, so VideoToolbox makes the images until PlayFX restarts."
+    case "unsupported": return "RIFE isn’t available on this Mac, so VideoToolbox makes the images."
+    case "": return undefined
   }
 }
 

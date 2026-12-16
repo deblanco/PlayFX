@@ -1,0 +1,12 @@
+Practical-RIFE v4.25 (https://github.com/hzwer/Practical-RIFE, the "4.25" model from its README's "Trained Model"
+list, train_log/flownet.pkl SHA-256 6615790efd627772917205db291f51cd392528a157ecbb2ecaeec3bff8eb6de2), MIT (LICENSE,
+which covers its code and weights).
+
+Converted, not modified: scripts/convert-rife.py traces the model's own IFNet_HDv3 with these weights into Core ML
+(fp16, macOS 15), one package per input size, then each is compiled:
+
+    python scripts/convert-rife.py --train-log path/to/train_log --size 1920x1088 --out rife-1920x1088.mlpackage
+    xcrun coremlcompiler compile rife-1920x1088.mlpackage Models/RIFE/
+
+for 1920x1088, 1280x768 and 960x576 (the frame-interpolation lane's sizes, padded to multiples of 64). Used by
+RIFEInterpolator for the "RIFE" frame-interpolation engine; the app bundles this folder in Contents/Resources/rife.

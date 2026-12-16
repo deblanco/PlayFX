@@ -3,7 +3,7 @@ import { Effect, Fiber, Layer, Logger, Option } from "effect"
 import { TestClock } from "effect/testing"
 import { CoreError, StorageError } from "@/core/errors"
 import { KeyValueStore, Preferences, PreferencesLive } from "@/core/preferences"
-import { defaultSettings } from "@/core/schema"
+import { defaultSettings, type PacingStats } from "@/core/schema"
 import { makeLogger } from "@/core/logging"
 import * as actions from "./actions"
 import { profileSettings } from "./profiles"
@@ -227,9 +227,24 @@ describe("settings", () => {
     const saved = { ...defaultSettings, upscaler: "bilinear" as const }
     const { layer } = setup(core, { settings: saved })
     return Effect.gen(function* () {
-      expect(yield* actions.startup).toEqual({ settings: saved, capabilities: { metalfx: false, ml: false, interpolation: false } })
+      expect(yield* actions.startup).toEqual({ settings: saved, capabilities: { metalfx: false, ml: false, interpolation: false, rife: false } })
       expect(core.service.setRenderParams).toHaveBeenCalledWith(picture({ upscaler: "bilinear", sharpness: 0.3, compare: false }))
       expect(core.service.setTouchpadTouches).toHaveBeenCalledWith(true)
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect("offers RIFE at startup where the renderer says it can run", () => {
+    const core = fakeCore()
+    const base = status({}, false)
+    const pacing: PacingStats = {
+      generatedFps: 0, skippedFrames: 0, missedInterpolations: 0, delayMs: 0, interpolation: "off", upscale: "metalfx", ml: "off",
+      displayHz: 0, streamFps: 0, gameFps: 0, repeatedFrames: 0, wifiStalls: false,
+      engine: "videoToolbox", rifeSupported: true, rifeFallback: "", rifeFallbackMs: 0,
+    }
+    core.state.status = { ...base, interpolationSupported: true, pacing }
+    const { layer } = setup(core)
+    return Effect.gen(function* () {
+      expect((yield* actions.startup).capabilities).toMatchObject({ interpolation: true, rife: true })
     }).pipe(Effect.provide(layer))
   })
 
@@ -425,6 +440,7 @@ describe("streaming", () => {
     const pacing = {
       generatedFps: 45, skippedFrames: 0, missedInterpolations: 0, delayMs: 0, interpolation: "on" as const,
       upscale: "metalfx" as const, ml: "off" as const, displayHz: 120, streamFps: 60, gameFps: 30, repeatedFrames: 0, wifiStalls: false,
+      engine: "videoToolbox" as const, rifeSupported: false, rifeFallback: "" as const, rifeFallbackMs: 0,
     }
     /** The totals the renderer reports now, after a long session's worth of drops. */
     const totals = (missed: number, skipped: number, active = true) => {
@@ -465,6 +481,7 @@ describe("streaming", () => {
     const pacing = {
       generatedFps: 0, skippedFrames: 0, missedInterpolations: 0, delayMs: 0, interpolation: "off" as const,
       upscale: "metalfx" as const, ml: "off" as const, displayHz: 60, streamFps: 60, gameFps: 0, repeatedFrames: 0,
+      engine: "videoToolbox" as const, rifeSupported: false, rifeFallback: "" as const, rifeFallbackMs: 0,
     }
     return Effect.gen(function* () {
       const seen: boolean[] = []

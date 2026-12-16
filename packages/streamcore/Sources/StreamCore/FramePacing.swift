@@ -283,6 +283,29 @@ struct RungSelector {
     }
 }
 
+/// Whether an engine can't keep up with the game even at the smallest size it's given: most of its last pairs there
+/// took longer than the budget (`RungSelector` has nowhere smaller to go). RIFE's images cost 2–5× VideoToolbox's,
+/// so on a slower Mac, or with a 60 fps game, it can't; the renderer then makes them with VideoToolbox.
+struct TooSlow {
+    /// Pairs looked at, and how many of them over the budget make it too slow.
+    static let window = 12
+    static let limit = 8
+    private var recent: [Bool] = []
+
+    /// Records a pair's cost; `smallest`: it was made at the smallest size. True once it's too slow.
+    mutating func observe(cost: Double, budget: Double, smallest: Bool) -> Bool {
+        guard smallest else {
+            recent = []
+            return false
+        }
+        recent.append(cost > budget)
+        if recent.count > Self.window { recent.removeFirst() }
+        return recent.count == Self.window && recent.filter { $0 }.count >= Self.limit
+    }
+
+    mutating func reset() { recent = [] }
+}
+
 /// Whether two frames are across a cut (nothing to interpolate between): the mean difference of their
 /// luma, sampled on a coarse grid, is large.
 enum SceneCut {

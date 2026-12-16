@@ -674,12 +674,13 @@ frame.
 Worth trying again if a cheaper motion source turns up (RIFE's own flow isn't one: see below). Until then the bench
 stays as `psrp predict`.
 
-### RIFE (benchmark, 2026-12-16: not built)
+### RIFE (2026-12-16: a choice of engine, ×2, falling back to VideoToolbox)
 
 PushFPS's frame generation runs RIFE, a network that estimates the motion between two frames and blends them along
 it. We benchmarked Practical-RIFE 4.25, the version its author recommends (hzwer; code and weights MIT), against
 VideoToolbox. The model was converted to Core ML by `packages/streamcore/scripts/convert-rife.py`, a build-time
-tool: the model's code and weights stay outside the repository, and nothing of it ships. The conversion is fp16, at
+tool; the compiled models for the lane's three sizes ship in `packages/streamcore/Models/RIFE` (see its
+README.PlayFX). The conversion is fp16, at
 one fixed size per model, padded to multiples of 64. `psrp rife` scores it as `--truth` does: every other frame is
 held back and made from its two neighbours. Its columns are RIFE's midpoint, VideoToolbox's raw midpoint (before
 the lane's still-area blend) and repeating the previous frame. The clip is the 1080p60 raw-stream recording scaled
@@ -711,8 +712,53 @@ and crop add 2–4 ms of CPU.
 - **HDR:** it would need PQ in and out like the MetalFX path. At 31–64 ms of GPU against MetalFX zero-motion's
   7.9 ms, the cost rules it out before quality.
 
-So no `RIFEMaker`, and no motion source for Predict either. The bench stays as `psrp rife`, in case a smaller model,
-or a newer chip's GPU or Neural Engine, changes the cost.
+No motion source for Predict either.
+
+**Then a longer run, RIFE alone** (the same clip, about 450 images each, the GPU doing nothing else, so no upscaling):
+
+| Model and size | Cost per image (mean / p95) | RIFE | VT midpoint |
+|---|---|---|---|
+| full, 1080p | 64.1 / 68.7 ms | 49.2 · 43.1 · 24.3 | 44.2 · 40.3 · 24.7 |
+| lite, 1080p | 69.7 / 73.4 ms | 49.0 · 42.6 · 24.2 | |
+| lite, 1080p, Neural Engine allowed | 201 ms | 48.4 · 42.5 · 24.1 | |
+| half-scale motion, 1080p | 43.8 / 47.7 ms | 37.2 · 36.3 · 21.6 | |
+| full, 720p | 31.4 / 32.0 ms | 50.4 · 44.2 · 25.8 | 38.4 · 37.3 · 23.2 |
+| lite, 720p | 34.7 / 36.1 ms | 50.1 · 43.3 · 25.1 | |
+| full, 540p (compiled model) | 21.6 / 23.4 ms | 53.5 · 45.2 · 29.2 | (VideoToolbox doesn't take 540p) |
+
+The cost holds over the run (p95 within 5 ms of the mean, no slowing as the chip warms), and on this real footage
+RIFE's images beat VideoToolbox's on all three measures at 720p. So it became a choice rather than a rejection.
+VideoToolbox stays the default: it is 4–5× cheaper and adds that much less delay.
+
+**How it runs.** Settings → Picture → Frame interpolation → Interpolation engine: VideoToolbox or RIFE, live. For SDR
+streams only; HDR streams keep MetalFX's engine.
+- `RIFEInterpolator` is the lane's engine for SDR pairs that ask for it. Frames go to RGB in the model's padded size
+  on the GPU (with the frame's own YCbCr matrix both ways, so a colour comes back as it went in), Core ML runs the model on the GPU (`.cpuAndGPU`), and its image comes back to the frame's format.
+- **×2 only:** one image per pair (`InBetween.steps` capped at halves), so a 30 fps game shows at 60.
+- **Sizes and fallback.** The lane's rungs apply as for VideoToolbox: own size, 720p, 540p, stepping down when a
+  pair costs more than ¾ of the game's frame time. At the smallest size, if 8 of the last 12 pairs still miss
+  (`TooSlow`), the stream goes back to VideoToolbox, and Settings and the stats line say so, with the cost. Picking
+  VideoToolbox, then RIFE, tries RIFE again. Its cost goes into the display delay like VideoToolbox's, so a slower Mac shows it as delay.
+- **Measured through the renderer** (`psrp replay`, a recorded 1080p60 stream of GTA VI, a 30 fps game, the camera
+  spinning; M2 Pro, no upscaling):
+
+  | Engine | Settles at | Cost per pair | Display delay |
+  |---|---|---|---|
+  | RIFE | 960×544 (1080p and 720p over the 25 ms budget) | 22–24 ms | 43–45 ms |
+  | VideoToolbox | 1920×1080, then 1280×720 after a spike | 21 ms, then 15 ms | 41–42 ms, then 35 ms |
+
+  So on this Mac RIFE costs a few ms more delay, but makes its images at 540p where VideoToolbox makes them at 720p
+  or 1080p: its quality lead at equal size (above) is not what the screen shows here. It pays off where the GPU
+  is fast enough for the 720p or 1080p model in time. A 60 fps game allows 12.5 ms, under RIFE's 22 ms at 540p,
+  so it goes back to VideoToolbox. The fallback itself was checked on a clip too large for RIFE at any size: within
+  a second VideoToolbox took over and the stats said "RIFE too slow: 22 ms".
+- Errors count against RIFE's own budget (3 a minute or 10 in all), after which VideoToolbox takes over until the app
+  restarts.
+- It needs macOS 15 (the model's operations), the models (`Contents/Resources/rife` in the app, `Models/RIFE` in a
+  checkout, or `$STREAMCORE_RIFE_MODELS`) and a Mac where frame interpolation runs, and not a virtual machine.
+
+The bench stays as `psrp rife`, for a smaller model or a newer chip, and `psrp replay <clip> --engine rife` plays a
+recorded stream through the renderer to see what a Mac settles at.
 
 ## How to test it
 

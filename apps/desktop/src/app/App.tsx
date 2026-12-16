@@ -78,7 +78,7 @@ const Screens = () => {
   const run = useRun()
   const wifi = usePeerWifiContext()
   const [settings, setSettings] = useState<Settings>(defaultSettings)
-  const [capabilities, setCapabilities] = useState<Capabilities>({ metalfx: true, ml: false, interpolation: false })
+  const [capabilities, setCapabilities] = useState<Capabilities>({ metalfx: true, ml: false, interpolation: false, rife: false })
   const [session, setSession] = useState<Session | null>(null)
   const runtime = useRuntime()
   // Background work tied to the stream view: an in-flight reconnect, and the timer that forgives past

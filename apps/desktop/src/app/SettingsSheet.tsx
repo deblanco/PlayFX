@@ -49,6 +49,11 @@ const viewHints: Readonly<Record<Settings["view"], string>> = {
   enhanced: "The stream with the steps below.",
 }
 
+const engineHints: Readonly<Record<Settings["interpolationEngine"], string>> = {
+  videoToolbox: "Apple’s engine: fast, and up to four images per frame on 120 Hz screens. Best for most games and Macs.",
+  rife: "A neural network (RIFE): sharper images in between, one per frame. It’s heavy on the GPU: on older or less powerful Macs it adds delay and makes its images at a lower resolution, and when it still can’t keep up, PlayFX switches to VideoToolbox. Best for 30 fps games on a recent Pro or Max chip.",
+}
+
 const latencyHints: Readonly<Record<Settings["latencyProfile"], string>> = {
   lowest: "Keeps the least room for late frames, so one shows a refresh late now and then. In full screen without frame interpolation, frames don’t wait for the screen’s refresh: the picture can tear on a screen without variable refresh.",
   balanced: "Keeps enough room for nine late frames in ten.",
@@ -104,6 +109,8 @@ interface SettingsSheetProps {
   readonly upscaleIdle?: string
   /** What Frame interpolation is doing on the stream, where its usual description doesn't say it (while streaming). */
   readonly interpolationReason?: string
+  /** Why RIFE, picked, isn't making the stream's images (while streaming). */
+  readonly rifeReason?: string
   readonly onChange: ChangeSettings
   /** Present while streaming. */
   readonly reconnect?: ReconnectState
@@ -121,6 +128,7 @@ const pictureKeys = [
   "deband",
   "mlUpscale",
   "frameInterpolation",
+  "interpolationEngine",
   "latencyProfile",
   "view",
   "colorMatrix",
@@ -183,6 +191,7 @@ export const SettingsSheet = (props: SettingsSheetProps) => {
               capabilities={props.capabilities}
               upscaleIdle={props.upscaleIdle}
               interpolationReason={props.interpolationReason}
+              rifeReason={props.rifeReason}
               set={set}
             />
             <Button variant="ghost" size="sm" className="self-start text-muted-foreground" onClick={() => { onChange(reset(settings, pictureKeys)) }}>
@@ -315,11 +324,12 @@ const ProfileBar = ({ settings, running, onChange }: {
 
 // ---------- Picture ----------
 
-const PicturePanel = ({ settings, capabilities, upscaleIdle, interpolationReason, set }: {
+const PicturePanel = ({ settings, capabilities, upscaleIdle, interpolationReason, rifeReason, set }: {
   readonly settings: Settings
   readonly capabilities: Capabilities
   readonly upscaleIdle: string | undefined
   readonly interpolationReason: string | undefined
+  readonly rifeReason: string | undefined
   readonly set: Set
 }) => {
   const stages = pipelineStages(settings, capabilities, upscaleIdle)
@@ -355,6 +365,24 @@ const PicturePanel = ({ settings, capabilities, upscaleIdle, interpolationReason
         disabled={!capabilities.interpolation}
         onCheckedChange={(on) => { set("frameInterpolation", on) }}
       />
+      {capabilities.interpolation && settings.frameInterpolation && (
+        <div className="flex flex-col gap-1.5">
+          <Segmented
+            label="Interpolation engine"
+            value={settings.interpolationEngine}
+            options={[
+              { value: "videoToolbox", label: "VideoToolbox" },
+              { value: "rife", label: "RIFE", disabled: !capabilities.rife },
+            ]}
+            onChange={(engine) => { set("interpolationEngine", engine) }}
+          />
+          <p className="text-xs text-muted-foreground">
+            {!capabilities.rife && settings.interpolationEngine === "videoToolbox"
+              ? `${engineHints.videoToolbox} RIFE isn’t available on this Mac.`
+              : rifeReason ?? engineHints[settings.interpolationEngine]}
+          </p>
+        </div>
+      )}
       <div className="flex flex-col gap-1.5">
         <Segmented
           label="Latency"

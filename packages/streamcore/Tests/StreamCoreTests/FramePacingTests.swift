@@ -603,3 +603,32 @@ extension StreamRendererTests {
         #expect(!r.wifiStalls)
     }
 }
+
+@Suite struct TooSlowTests {
+    @Test func tooSlowOnlyWhenMostPairsAtTheSmallestSizeMissTheBudget() {
+        var judge = TooSlow()
+        func see(_ cost: Double, smallest: Bool = true) -> Bool { judge.observe(cost: cost, budget: 0.025, smallest: smallest) }
+        // Over budget at a larger size: the rung selector steps down, nothing here.
+        let larger = (0..<20).map { _ in see(0.05, smallest: false) }
+        #expect(!larger.contains(true))
+        // At the smallest: 7 of 12 over is not enough (a borderline engine stays)...
+        let borderline = (0..<12).map { i in see(i < 5 ? 0.02 : 0.03) }
+        #expect(!borderline.contains(true))
+        // ...8 of the last 12 is.
+        let slow = see(0.03)
+        #expect(slow)
+    }
+
+    @Test func needsAFullWindowAndStartsOverWhenTheSizeChanges() {
+        var judge = TooSlow()
+        func see(smallest: Bool = true) -> Bool { judge.observe(cost: 1, budget: 0.025, smallest: smallest) }
+        let first = (0..<(TooSlow.window - 1)).map { _ in see() }
+        let larger = see(smallest: false) // tried a larger size again: start over
+        let again = (0..<(TooSlow.window - 1)).map { _ in see() }
+        let full = see()
+        #expect(!first.contains(true) && !larger && !again.contains(true) && full)
+        judge.reset()
+        let afterReset = see()
+        #expect(!afterReset)
+    }
+}

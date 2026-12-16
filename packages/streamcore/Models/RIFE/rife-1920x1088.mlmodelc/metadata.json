@@ -1,0 +1,103 @@
+[
+  {
+    "metadataOutputVersion" : "3.0",
+    "shortDescription" : "Practical-RIFE (hzwer, MIT): the image between two, at timestep",
+    "outputSchema" : [
+      {
+        "height" : "1088",
+        "colorspace" : "RGB",
+        "isOptional" : "0",
+        "width" : "1920",
+        "isColor" : "1",
+        "formattedType" : "Image (Color 1920 × 1088)",
+        "hasSizeFlexibility" : "0",
+        "type" : "Image",
+        "shortDescription" : "",
+        "name" : "middle"
+      }
+    ],
+    "storagePrecision" : "Float16",
+    "modelParameters" : [
+
+    ],
+    "specificationVersion" : 9,
+    "mlProgramOperationTypeHistogram" : {
+      "Ios18.convTranspose" : 7,
+      "PixelShuffle" : 5,
+      "Ios18.conv" : 56,
+      "Ios18.leakyRelu" : 56,
+      "Ios18.resample" : 18,
+      "Ios18.sub" : 1,
+      "Ios18.clip" : 1,
+      "Ios18.concat" : 20,
+      "Ios18.sigmoid" : 1,
+      "Ios18.add" : 55,
+      "Ios16.upsampleBilinear" : 11,
+      "Ios18.sliceByIndex" : 46,
+      "Ios18.transpose" : 10,
+      "Ios18.cast" : 3,
+      "Tile" : 1,
+      "Ios18.mul" : 32
+    },
+    "computePrecision" : "Mixed (Float16, Float32, Int32)",
+    "isUpdatable" : "0",
+    "stateSchema" : [
+
+    ],
+    "availability" : {
+      "macOS" : "15.0",
+      "tvOS" : "18.0",
+      "visionOS" : "2.0",
+      "watchOS" : "11.0",
+      "iOS" : "18.0",
+      "macCatalyst" : "18.0"
+    },
+    "modelType" : {
+      "name" : "MLModelType_mlProgram"
+    },
+    "inputSchema" : [
+      {
+        "height" : "1088",
+        "colorspace" : "RGB",
+        "isOptional" : "0",
+        "width" : "1920",
+        "isColor" : "1",
+        "formattedType" : "Image (Color 1920 × 1088)",
+        "hasSizeFlexibility" : "0",
+        "type" : "Image",
+        "shortDescription" : "",
+        "name" : "img0"
+      },
+      {
+        "height" : "1088",
+        "colorspace" : "RGB",
+        "isOptional" : "0",
+        "width" : "1920",
+        "isColor" : "1",
+        "formattedType" : "Image (Color 1920 × 1088)",
+        "hasSizeFlexibility" : "0",
+        "type" : "Image",
+        "shortDescription" : "",
+        "name" : "img1"
+      },
+      {
+        "hasShapeFlexibility" : "0",
+        "isOptional" : "0",
+        "dataType" : "Float16",
+        "formattedType" : "MultiArray (Float16 1 × 1 × 1 × 1)",
+        "shortDescription" : "",
+        "shape" : "[1, 1, 1, 1]",
+        "name" : "timestep",
+        "type" : "MultiArray"
+      }
+    ],
+    "userDefinedMetadata" : {
+      "com.github.apple.coremltools.conversion_date" : "2026-12-16",
+      "com.github.apple.coremltools.source" : "torch==2.15.0",
+      "com.github.apple.coremltools.version" : "9.0",
+      "com.github.apple.coremltools.source_dialect" : "TorchScript"
+    },
+    "generatedClassName" : "rife425_1920x1088",
+    "method" : "predict"
+  }
+]

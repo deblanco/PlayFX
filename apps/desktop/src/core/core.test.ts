@@ -64,6 +64,7 @@ const picture: RenderParams = {
   chroma: "bilinear",
   accurateColor: false,
   latencyProfile: "lowest",
+  interpolationEngine: "rife",
 }
 
 const options: StreamOptions = { height: 1080, fps: 60, hevc: true, bitrate: 15000, audio: true, autoDowngrade: true, hdr: false }

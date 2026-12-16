@@ -246,6 +246,18 @@ describe("PreferencesLive (memory)", () => {
       }))),
     )
 
+    it.effect("keeps a saved interpolation engine; settings saved before it get VideoToolbox", () =>
+      Effect.gen(function* () {
+        const prefs = yield* Preferences
+        expect((yield* prefs.settings).interpolationEngine).toBe("rife")
+        const [profile] = yield* prefs.profiles
+        expect(profile?.settings.interpolationEngine).toBe("videoToolbox")
+      }).pipe(Effect.provide(withMemory({
+        "psrp.settings": JSON.stringify({ ...defaultSettings, interpolationEngine: "rife" }),
+        "psrp.profiles": JSON.stringify([{ name: "Old", settings: (({ interpolationEngine: _, ...rest }) => rest)(defaultSettings) }]),
+      }))),
+    )
+
     it.effect("defaults when the stored latency profile is unknown", () =>
       Effect.gen(function* () {
         const prefs = yield* Preferences

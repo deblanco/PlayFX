@@ -1171,12 +1171,49 @@ describe("streaming", () => {
     expect(core.service.startStream).toHaveBeenCalledTimes(1) // live: no reconnect
   })
 
+  it("offers RIFE as frame interpolation's engine, warns what it costs, and says when VideoToolbox stands in", async () => {
+    const core = fakeCore()
+    const pacing: PacingStats = {
+      generatedFps: 30, skippedFrames: 0, missedInterpolations: 0, delayMs: 0,
+      interpolation: "on", upscale: "metalfx", ml: "off", displayHz: 60, streamFps: 30, gameFps: 30, repeatedFrames: 0,
+      wifiStalls: false, engine: "videoToolbox", rifeSupported: true, rifeFallback: "", rifeFallbackMs: 0,
+    }
+    core.state.status = { ...status({ width: 1920, height: 1080 }), interpolationSupported: true, pacing }
+    const { runtime } = await startStreaming(core, { testClock: true })
+    const sheet = await openSettings("Picture")
+    const engine = within(sheet.getByRole("radiogroup", { name: "Interpolation engine" }))
+    expect(sheet.getByText(/Apple’s engine: fast, and up to four images per frame/)).toBeInTheDocument()
+    await userEvent.click(engine.getByRole("radio", { name: "RIFE" }))
+    expect(core.service.setRenderParams).toHaveBeenLastCalledWith(picture({ interpolationEngine: "rife" }))
+    expect(sheet.getByText(/on older or less powerful Macs it adds delay/)).toBeInTheDocument()
+    expect(core.service.startStream).toHaveBeenCalledTimes(1) // live: no reconnect
+    // This Mac can't keep up: the choice says so instead.
+    core.state.status = { ...core.state.status, pacing: { ...pacing, rifeFallback: "tooSlow", rifeFallbackMs: 31 } }
+    await act(() => runtime.runPromise(TestClock.adjust(1000)))
+    await waitFor(() => {
+      expect(sheet.getByText(/can’t make RIFE’s images in time for this game \(31 ms an image\)/)).toBeInTheDocument()
+    })
+    // With Frame interpolation off, there's no engine to pick.
+    await userEvent.click(sheet.getByRole("switch", { name: /Frame interpolation/ }))
+    expect(sheet.queryByRole("radiogroup", { name: "Interpolation engine" })).not.toBeInTheDocument()
+  })
+
+  it("keeps RIFE unavailable where it can't run", async () => {
+    const core = fakeCore()
+    core.state.status = { ...status(), interpolationSupported: true }
+    await startStreaming(core)
+    const sheet = await openSettings("Picture")
+    const engine = within(sheet.getByRole("radiogroup", { name: "Interpolation engine" }))
+    expect(engine.getByRole("radio", { name: "RIFE" })).toBeDisabled()
+    expect(sheet.getByText(/RIFE isn’t available on this Mac\./)).toBeInTheDocument()
+  })
+
   it("says on the Frame interpolation switch why an HDR stream, or an SDR game with HDR on, gets no images", async () => {
     const core = fakeCore()
     const pacing: PacingStats = {
       generatedFps: 0, skippedFrames: 0, missedInterpolations: 0, delayMs: 0,
       interpolation: "sdrInHdr", upscale: "metalfx", ml: "off", displayHz: 60, streamFps: 30, gameFps: 0, repeatedFrames: 0,
-      wifiStalls: false,
+      wifiStalls: false, engine: "videoToolbox", rifeSupported: false, rifeFallback: "", rifeFallbackMs: 0,
     }
     core.state.status = { ...status({ width: 1920, height: 1080 }), interpolationSupported: true, pacing }
     const { runtime } = await startStreaming(core, { testClock: true })

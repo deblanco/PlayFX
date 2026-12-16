@@ -3,7 +3,11 @@
 Roadmap and gap list for **PlayFX** — a macOS PS5 (and PS4) Remote Play client.
 Status legend: ✅ done · 🔶 partial · ❌ not started.
 
-Last updated 2026-12-16, after **the console round and the modes video**: `psrp stream`'s `/record` keeps real
+Last updated 2026-12-16, after **RIFE as a choice of frame-interpolation engine**: Settings → Picture → Interpolation
+engine, VideoToolbox (default) or RIFE (Practical-RIFE 4.25 in Core ML on the GPU, ×2, models bundled), stepping down
+in size and going back to VideoToolbox when this Mac can't keep up, with the reason in Settings and the stats line
+(StreamCore 553 tests, 92.3% / 90.0%; 89.8% / 88.1% in VM mode; TS 437, 98.0% lines). Before that, **the console
+round and the modes video**: `psrp stream`'s `/record` keeps real
 footage (ProRes, in ~/Movies/psrp) and `psrp showcase` renders a 4K120 split-screen comparison of every picture mode
 from it through the app's own renderer; the round ran over a relayed Tailscale subnet route (NETWORK.md). Before
 that, **the withheld picture fixed on the console**: a PS5 sends display notice B alone when
@@ -1702,6 +1706,20 @@ and the network console round.
   and loses 5–15 dB. HDR: 31–64 ms of GPU against MetalFX zero-motion's 7.9 ms rules it out on cost. Both gates fail.
   `psrp predict` and `psrp rife` now share their clip source (`BenchClip`); a documented Predict row reproduces
   exactly.
+- ✅ **RIFE as a choice of engine** (2026-12-16, asked for by the owner after the longer bench: RIFE alone on the GPU
+  holds its cost over ~450 images, and on real footage beats VideoToolbox's images on all three measures at 720p;
+  FRAME_INTERPOLATION.md "RIFE"). Settings → Picture → **Interpolation engine**: VideoToolbox / RIFE, live, with a note
+  that older or less powerful Macs add delay, make RIFE's images smaller, or fall back. `RIFEInterpolator` is the
+  lane's engine for SDR pairs that ask for it (RGB in the model's padded size on the GPU, Core ML on the GPU, back to
+  the frame's format); ×2 only; the rungs as for VideoToolbox; at the smallest, 8 of 12 pairs over budget
+  (`TooSlow`) send the stream back to VideoToolbox, said in Settings and the stats line with the cost; its errors count
+  on their own budget. HDR keeps MetalFX. Models (1080p, 720p, 540p; 47 MB) in `packages/streamcore/Models/RIFE`,
+  bundled as `Contents/Resources/rife` (checked in a debug bundle: found, `rifeSupported` true), MIT, in
+  `THIRD_PARTY_LICENSES`. **Verified** with `psrp replay` (new: a recorded stream through the renderer, live stats):
+  a 1080p stream of a 30 fps game settles at 540p on the M2 Pro (22–24 ms, delay 43–45 ms against VideoToolbox's
+  35–42 at 720p/1080p), and a clip too large for it fell back within a second. **Left**: a look on the console in the
+  app with the owner (does 540p RIFE look better than 720p VideoToolbox on this Mac?), and a faster Mac to see the
+  720p or 1080p model run.
 - Left out: Crosshair Hold, Live HUD Lock and SubtitleHold (picture quality, still left for evidence);
   Optimise-for-my-PC (Windows method matrix); the adaptive multiplier (we already fill to the screen's rate); the
   59.94 Hz slip pacing (Windows fixed-refresh presentation; our clock slides); their chiaki, WASAPI and D3D fixes.
@@ -1783,7 +1801,8 @@ and the network console round.
    gets "didn't answer pairing through PSN" or "didn't accept" (which one isn't known yet). *(P0)*
 10b. **From PushFPS and Veyra, second pass** (2026-12-16, see §2): ~~the latency profile~~ (built, unit tests
    only); ~~the Predict spike~~ (done: not built, cost); ~~a reason for a black picture~~ (built, unit tests only);
-   ~~the RIFE benchmark~~ (done: not built, cost on the GPU, no better worst tile); ~~a console round~~ (2026-12-16,
+   ~~the RIFE benchmark~~ (done), then ~~RIFE as a choice of engine~~ (done 2026-12-16; left: judging it on the
+   console with the owner, and a faster Mac); ~~a console round~~ (2026-12-16,
    owner away, through `psrp`: it ran over a relayed Tailscale subnet route, not the LAN, see NETWORK.md "A VPN
    that routes the console's subnet"; clean at 1080p60, 720p60 and 1080p30 HDR but one HDR drop on the path; it
    found and fixed the control centre's notice B; footage recorded for `psrp showcase`). Left, with the owner on the

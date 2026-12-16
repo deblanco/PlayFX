@@ -53,6 +53,9 @@ public struct RenderParams: Codable, Equatable, Sendable {
     public var accurateColor = true
     /// How much room the pacing keeps for late frames, and (lowest) whether frames skip the wait for a refresh.
     public var latencyProfile = LatencyProfile.balanced
+    /// Which engine makes the in-between images of SDR streams: VideoToolbox's, or RIFE's (×2 only, and back to
+    /// VideoToolbox when this Mac can't keep up with the game; see `TooSlow`).
+    public var interpolationEngine = InterpolationEngine.videoToolbox
 
     public init() {}
 
@@ -74,6 +77,7 @@ public struct RenderParams: Codable, Equatable, Sendable {
         mlUpscale = try c.decodeIfPresent(Bool.self, forKey: .mlUpscale) ?? d.mlUpscale
         frameInterpolation = try c.decodeIfPresent(Bool.self, forKey: .frameInterpolation) ?? d.frameInterpolation
         latencyProfile = try c.decodeIfPresent(LatencyProfile.self, forKey: .latencyProfile) ?? d.latencyProfile
+        interpolationEngine = try c.decodeIfPresent(InterpolationEngine.self, forKey: .interpolationEngine) ?? d.interpolationEngine
     }
 }
 
@@ -108,6 +112,8 @@ public final class StreamRenderer: NSObject, MTKViewDelegate {
     /// and on either (the setting can be turned on).
     let sdrInterpolationSupported: Bool
     public let hdrInterpolationSupported: Bool
+    /// Whether RIFE can make SDR streams' images here (models found, macOS 15, not a VM), where VideoToolbox's can.
+    public let rifeSupported: Bool
     public var interpolationSupported: Bool { sdrInterpolationSupported || hdrInterpolationSupported }
     /// Whether in-between images reached the screen in the last second.
     public var interpolationActive: Bool { presented.withLock { $0.generated.perSecond(now: CACurrentMediaTime()) > 0 } }
@@ -162,6 +168,13 @@ public final class StreamRenderer: NSObject, MTKViewDelegate {
         var playhead = Playhead()
         var populated: Double?
         var handoff = LaneHandoff()
+        /// The engine SDR pairs go to (the setting's, unless RIFE fell back), the setting's last time, the one the
+        /// rungs were picked for, and whether RIFE can't keep up with this stream (and its cost when it fell back, s).
+        var engine = InterpolationEngine.videoToolbox
+        var wantedEngine = InterpolationEngine.videoToolbox
+        var rungsEngine = InterpolationEngine.videoToolbox
+        var tooSlow = TooSlow()
+        var rifeFellBack: Double?
         /// Halves or quarters (see `InBetween.steps`), and when the game's last new picture arrived.
         var steps = 2
         var lastPicture = -Double.infinity
@@ -266,7 +279,9 @@ public final class StreamRenderer: NSObject, MTKViewDelegate {
     /// VideoToolbox's and MetalFX's unless given (tests: stand-ins).
     init?(inputWidth: Int, inputHeight: Int, upscaler: FrameUpscaler?, stallLimit: Double = 15,
           interpolation: (sdr: Bool, hdr: Bool) = (FrameInterpolator.isAvailable, HDRFrameInterpolator.isAvailable),
-          engines: (sdr: (() -> MiddleFrameMaker)?, hdr: (() -> MiddleFrameMaker)?) = (nil, nil)) {
+          engines: (sdr: (() -> MiddleFrameMaker)?, hdr: (() -> MiddleFrameMaker)?) = (nil, nil),
+          rife: Bool = RIFEInterpolator.isAvailable, rifeEngine: (() -> MiddleFrameMaker)? = nil,
+          rifeHealth: VideoProcessorHealth = RIFEInterpolator.health) {
         guard let device = MTLCreateSystemDefaultDevice(),
               let queue = device.makeCommandQueue(),
               let library = try? device.makeLibrary(source: shaderSource, options: nil),
@@ -323,8 +338,9 @@ public final class StreamRenderer: NSObject, MTKViewDelegate {
         self.metalFXSupported = MTLFXSpatialScalerDescriptor.supportsDevice(device)
         sdrInterpolationSupported = interpolation.sdr
         hdrInterpolationSupported = interpolation.hdr
+        rifeSupported = rife && interpolation.sdr
         self.lane = interpolation.sdr || interpolation.hdr
-            ? InterpolationLane(device: device, engine: engines.sdr, hdrEngine: engines.hdr) : nil
+            ? InterpolationLane(device: device, rifeHealth: rifeHealth, engine: engines.sdr, hdrEngine: engines.hdr, rifeEngine: rifeEngine) : nil
         self.upscaleLane = upscaler.map { UpscaleLane(engine: $0, stallLimit: stallLimit) }
         Log.info(.renderer, "Renderer on \(device.name): MetalFX \(metalFXSupported ? "yes" : "no"), "
             + "ML super-resolution \(upscaleLane != nil ? "yes" : "no")")
@@ -338,7 +354,16 @@ public final class StreamRenderer: NSObject, MTKViewDelegate {
                 // not the size's real cost.
                 guard image.last, !image.warmingUp else { return }
                 p.planner.observe(cost: image.cost)
+                // A pair the engine before a switch was making: its cost says nothing about the new engine's sizes.
+                guard image.engine == p.rungsEngine else { return }
                 let budget = p.sourceInterval * 0.75
+                // RIFE at the smallest size and still over the budget: this Mac can't keep up with the game.
+                if image.engine == .rife, p.rifeFellBack == nil, let smallest = p.rungs?.rungs.last,
+                   p.tooSlow.observe(cost: image.cost, budget: budget, smallest: image.size == smallest) {
+                    p.rifeFellBack = image.cost
+                    Log.warning(.renderer, "RIFE is too slow here: \(Int(image.cost * 1000)) ms an image at \(image.size.width)x"
+                        + "\(image.size.height), the game allows \(Int(budget * 1000)); making images with VideoToolbox")
+                }
                 p.rungs?.observe(cost: image.cost, budget: budget, now: CACurrentMediaTime())
             }
         }
@@ -521,7 +546,7 @@ public final class StreamRenderer: NSObject, MTKViewDelegate {
         // Skipped when `display` already classified this frame, so the detector moves once.
         let difference = known != nil ? nil : before.flatMap { InterpolationLane.difference($0, decoded) }
         let pair: (previous: CVPixelBuffer, between: [InBetween.Image], steps: Int, size: (width: Int, height: Int),
-                   prepare: [(width: Int, height: Int)])? =
+                   prepare: [(width: Int, height: Int)], engine: InterpolationEngine)? =
             pacing.withLock { p in
                 p.taken = takes
                 p.tenBitSDR = !hdr && !Self.interpolates(frame)
@@ -551,8 +576,10 @@ public final class StreamRenderer: NSObject, MTKViewDelegate {
                 }
                 p.planner.observe(lateness: arrival - stamp.time)
                 let interval = p.sourceInterval
+                let engine = hdr ? InterpolationEngine.videoToolbox : p.engine
+                // RIFE makes one image per pair (×2): three would cost 3× an image few Macs can make in time.
                 p.steps = InBetween.steps(interval: interval, refreshInterval: p.refreshInterval, current: p.steps,
-                                          most: hdr ? HDRFrameInterpolator.maxSteps : 2)
+                                          most: hdr ? HDRFrameInterpolator.maxSteps : engine == .rife ? 1 : 2)
                 let steps = p.steps
                 // The extra delay for in-between images only while the lane is making them: not for frames
                 // it can't take (10-bit SDR, or HDR where MetalFX can't run), nor at a size the engine couldn't
@@ -585,12 +612,14 @@ public final class StreamRenderer: NSObject, MTKViewDelegate {
                 // Sizes from the decoded frame: an upscaled one is scaled back down to them (VideoToolbox's fast
                 // path at 720p and below), never interpolated at its upscaled size. HDR pairs at their own size only.
                 let base = (width: CVPixelBufferGetWidth(decoded), height: CVPixelBufferGetHeight(decoded))
-                if p.rungs.map({ $0.rungs[0] != base || $0.scales == hdr }) ?? true {
+                if p.rungs.map({ $0.rungs[0] != base || $0.scales == hdr || p.rungsEngine != engine }) ?? true {
                     p.rungs = RungSelector(width: base.width, height: base.height, scales: !hdr)
+                    p.rungsEngine = engine
+                    p.tooSlow.reset()
                     prepare = p.rungs?.rungs ?? []
                 }
                 guard var rungs = p.rungs else { return nil }
-                if let lane, lane.isBroken(rungs.size, hdr: hdr) {
+                if let lane, lane.isBroken(rungs.size, hdr: hdr, engine: engine) {
                     guard rungs.markBroken() else { p.rungs = rungs; return nil } // nothing left that works
                 }
                 p.rungs = rungs
@@ -598,13 +627,13 @@ public final class StreamRenderer: NSObject, MTKViewDelegate {
                 guard !between.isEmpty, lane != nil else { return nil }
                 paired = true
                 p.handoff.handing(at: arrival)
-                return (last.frame, between, steps, rungs.size, prepare)
+                return (last.frame, between, steps, rungs.size, prepare, engine)
             }
         guard let pair, let lane else { return }
-        for size in pair.prepare.dropFirst() { lane.prepare(size: size, hdr: hdr) }
+        for size in pair.prepare.dropFirst() { lane.prepare(size: size, hdr: hdr, engine: pair.engine) }
         // The playhead waits before this pair until its images are in the timeline (or it ends without any).
         let taken = lane.submit(previous: pair.previous, current: frame, between: pair.between, steps: pair.steps,
-                                size: pair.size) { [pacing] in
+                                size: pair.size, engine: pair.engine) { [pacing] in
             pacing.withLock { p in
                 if p.handoff.finished() { p.populated = p.lastReal?.time }
             }
@@ -939,12 +968,21 @@ public final class StreamRenderer: NSObject, MTKViewDelegate {
         let refreshInterval = displayInterval
         // For the stream as it is now: VideoToolbox's engine on SDR, MetalFX's on HDR.
         let hdr = hdrActive
-        let (interval, streamInterval, gameInterval, still, taken, tenBitSDR, exhausted) = pacing.withLock { p in
+        let wantedEngine = params.interpolationEngine
+        let rifeFailed = lane?.rifeHasFailed ?? false
+        let (interval, streamInterval, gameInterval, still, taken, tenBitSDR, exhausted, engine, rifeFellBack) = pacing.withLock { p in
             p.refreshInterval = InBetween.fastest(p.refreshInterval, refreshInterval)
+            // RIFE when it's picked and can run; a fallback holds for the stream, unless the setting changes.
+            if wantedEngine != p.wantedEngine {
+                p.wantedEngine = wantedEngine
+                p.rifeFellBack = nil
+            }
+            p.engine = Self.sdrEngine(wanted: wantedEngine, supported: rifeSupported, fellBack: p.rifeFellBack != nil,
+                                      failed: rifeFailed)
             // No size works for this kind of stream (HDR has only its own): off for it, as when the engine keeps failing.
             let exhausted = p.rungs.map { $0.exhausted && $0.scales != hdr } ?? false
             return (p.sourceInterval, p.clock.interval, p.content.interval, now - p.lastPicture > p.clock.interval * Self.stillGap,
-                    p.taken ?? true, p.tenBitSDR, exhausted)
+                    p.taken ?? true, p.tenBitSDR, exhausted, p.engine, p.rifeFellBack)
         }
         var state = Self.interpolationState(enabled: params.frameInterpolation, hdr: hdr,
                                             supported: hdr ? hdrInterpolationSupported : sdrInterpolationSupported,
@@ -959,6 +997,9 @@ public final class StreamRenderer: NSObject, MTKViewDelegate {
         let displayHz = displayInterval > 0 ? 1 / displayInterval : 0
         pipelineState.withLock {
             $0.interpolation = state
+            $0.engine = hdr ? .videoToolbox : engine
+            $0.rifeFallback = wantedEngine != .rife ? nil
+                : !rifeSupported ? .unsupported : rifeFailed ? .failed : rifeFellBack.map { .tooSlow(milliseconds: $0 * 1000) }
             $0.displayHz = displayHz
             $0.streamFps = streamInterval > 0 ? 1 / streamInterval : 0
             $0.gameFps = gameInterval.map { 1 / $0 } ?? 0
@@ -975,6 +1016,12 @@ public final class StreamRenderer: NSObject, MTKViewDelegate {
         Self.trace("R \(now) \(item.map { "\($0.time) \($0.generated ? 1 : 0)" } ?? "- -") \(refreshInterval)")
         drawnItem = item
         return item?.image
+    }
+
+    /// The engine for SDR pairs: RIFE when it's `wanted` and `supported` here, unless it `fellBack` for this stream
+    /// (too slow) or `failed` (kept failing, for the run); VideoToolbox otherwise.
+    static func sdrEngine(wanted: InterpolationEngine, supported: Bool, fellBack: Bool, failed: Bool) -> InterpolationEngine {
+        wanted == .rife && supported && !fellBack && !failed ? .rife : .videoToolbox
     }
 
     /// Whether in-between images can be made and shown, and if not, why; `current`: whether they are now;
@@ -1161,7 +1208,16 @@ public struct PipelineState: Sendable, Equatable {
         /// longer than the lane's limit (frames go around it meanwhile).
         case off, on, unsupported, streamTooLarge, notLarger, hdr, failed, stalled
     }
+    /// Why RIFE, picked, isn't making the SDR stream's images: it can't run on this Mac, it kept failing (until the
+    /// app restarts), or it can't keep up with this stream (its cost then, ms). VideoToolbox makes them instead.
+    public enum RIFEFallback: Sendable, Equatable {
+        case unsupported, failed
+        case tooSlow(milliseconds: Double)
+    }
     public var interpolation = Interpolation.off
+    /// The engine making SDR images (HDR streams: MetalFX's, said as `.videoToolbox`), and why not RIFE when picked.
+    public var engine = InterpolationEngine.videoToolbox
+    public var rifeFallback: RIFEFallback?
     public var upscale = Upscale.bilinear
     public var ml = ML.off
     /// The screen's measured refresh rate (0 until known); the rate interpolation works from (the game's when

@@ -20,6 +20,7 @@ import {
   renderParams,
   hudStats,
   interpolationReason,
+  rifeReason,
   quitMessage,
   unreachableReasons,
   reorderLine,
@@ -114,6 +115,7 @@ describe("renderParams", () => {
       chroma: "bilinear",
       accurateColor: false,
       latencyProfile: "smoothest",
+      interpolationEngine: "rife",
     } as const
     expect(renderParams({ ...settings, fps: 30, bitrate: 50000 })).toEqual({
       upscaler: "bilinear",
@@ -128,6 +130,7 @@ describe("renderParams", () => {
       chroma: "bilinear",
       accurateColor: false,
       latencyProfile: "smoothest",
+      interpolationEngine: "rife",
     })
   })
 
@@ -140,7 +143,7 @@ describe("renderParams", () => {
     // The latency profile isn't a processing step: the Original view keeps it.
     expect(renderParams({ ...tuned, latencyProfile: "lowest", view: "original" }).latencyProfile).toBe("lowest")
     expect(renderParams({ ...tuned, view: "enhanced" })).toMatchObject({ sharpness: 0.8, compare: false })
-    expect(pipelineStages({ ...tuned, view: "original" }, { metalfx: true, ml: true, interpolation: true }).some((s) => s.active && s.id !== "color")).toBe(false)
+    expect(pipelineStages({ ...tuned, view: "original" }, { metalfx: true, ml: true, interpolation: true, rife: false }).some((s) => s.active && s.id !== "color")).toBe(false)
   })
 })
 
@@ -360,14 +363,14 @@ describe("quitMessage", () => {
 describe("ML super-resolution", () => {
   const ml = { ...defaultSettings, mlUpscale: true, height: 720 } as const
   it("applies to every stream resolution when the Mac supports it", () => {
-    expect(mlApplies(ml, { metalfx: true, ml: true, interpolation: false })).toBe(true)
-    expect(mlApplies({ ...ml, height: 540 }, { metalfx: true, ml: true, interpolation: false })).toBe(true)
-    expect(mlApplies({ ...ml, height: 1080 }, { metalfx: true, ml: true, interpolation: false })).toBe(true)
-    expect(mlApplies(ml, { metalfx: true, ml: false, interpolation: false })).toBe(false)
-    expect(mlApplies({ ...ml, mlUpscale: false }, { metalfx: true, ml: true, interpolation: false })).toBe(false)
+    expect(mlApplies(ml, { metalfx: true, ml: true, interpolation: false, rife: false })).toBe(true)
+    expect(mlApplies({ ...ml, height: 540 }, { metalfx: true, ml: true, interpolation: false, rife: false })).toBe(true)
+    expect(mlApplies({ ...ml, height: 1080 }, { metalfx: true, ml: true, interpolation: false, rife: false })).toBe(true)
+    expect(mlApplies(ml, { metalfx: true, ml: false, interpolation: false, rife: false })).toBe(false)
+    expect(mlApplies({ ...ml, mlUpscale: false }, { metalfx: true, ml: true, interpolation: false, rife: false })).toBe(false)
   })
   it("shows in the pipeline and the HUD", () => {
-    const [, upscale] = pipelineStages({ ...ml, upscaler: "bilinear" }, { metalfx: true, ml: true, interpolation: false })
+    const [, upscale] = pipelineStages({ ...ml, upscaler: "bilinear" }, { metalfx: true, ml: true, interpolation: false, rife: false })
     expect(upscale).toMatchObject({ value: "ML + Bilinear", active: true })
     expect(hudStats({ ...status({ width: 1280, height: 720 }), mlActive: true }, 60, 8)).toBe(
       "1280×720 · 60 fps · 8.0 Mbps · ML + MetalFX",
@@ -395,7 +398,7 @@ describe("settings labels", () => {
 describe("pipelineStages", () => {
   const view = (stages: readonly Stage[]) => stages.map((s) => [s.id, s.value, s.active])
   it("lists the picture steps in render order with their values", () => {
-    expect(view(pipelineStages(defaultSettings, { metalfx: true, ml: true, interpolation: false }))).toEqual([
+    expect(view(pipelineStages(defaultSettings, { metalfx: true, ml: true, interpolation: false, rife: false }))).toEqual([
       ["cleanup", "Off", false],
       ["upscale", "ML + MetalFX", true],
       ["sharpen", "30%", true],
@@ -404,7 +407,7 @@ describe("pipelineStages", () => {
   })
   it("reflects changes and an unsupported MetalFX", () => {
     const settings = { ...defaultSettings, deblock: 0.2, deband: 0.6, sharpness: 0, accurateColor: false }
-    expect(view(pipelineStages(settings, { metalfx: false, ml: false, interpolation: false }))).toEqual([
+    expect(view(pipelineStages(settings, { metalfx: false, ml: false, interpolation: false, rife: false }))).toEqual([
       ["cleanup", "60%", true],
       ["upscale", "Bilinear", false],
       ["sharpen", "Off", false],
@@ -412,7 +415,7 @@ describe("pipelineStages", () => {
     ])
   })
   it("unlights the upscale step and says why when the renderer reports it idle", () => {
-    const caps = { metalfx: true, ml: true, interpolation: false }
+    const caps = { metalfx: true, ml: true, interpolation: false, rife: false }
     const [, upscale] = pipelineStages(defaultSettings, caps, "not needed")
     expect(upscale).toMatchObject({ value: "ML + MetalFX", active: false, note: "not needed" })
     // Bilinear chosen, ML off: nothing is idle, so no note.
@@ -425,6 +428,7 @@ describe("interpolationReason", () => {
   const idlePacing: PacingStats = {
     generatedFps: 0, skippedFrames: 0, missedInterpolations: 0, delayMs: 0,
     interpolation: "off", upscale: "metalfx", ml: "off", displayHz: 60, streamFps: 60, gameFps: 0, repeatedFrames: 0, wifiStalls: false,
+    engine: "videoToolbox", rifeSupported: false, rifeFallback: "", rifeFallbackMs: 0,
   }
   const reason = (pacing: Partial<PacingStats>, hdrActive = false, active = true) =>
     interpolationReason({ ...status({ active }), hdrActive, pacing: { ...idlePacing, ...pacing } })
@@ -451,10 +455,32 @@ describe("interpolationReason", () => {
   })
 })
 
+describe("rifeReason", () => {
+  const pacing: PacingStats = {
+    generatedFps: 30, skippedFrames: 0, missedInterpolations: 0, delayMs: 0,
+    interpolation: "on", upscale: "metalfx", ml: "off", displayHz: 60, streamFps: 30, gameFps: 30, repeatedFrames: 0, wifiStalls: false,
+    engine: "videoToolbox", rifeSupported: true, rifeFallback: "", rifeFallbackMs: 0,
+  }
+  const reason = (next: Partial<PacingStats>, active = true) => rifeReason({ ...status({ active }), pacing: { ...pacing, ...next } })
+
+  it("says why VideoToolbox makes the images when RIFE is picked", () => {
+    expect(reason({ rifeFallback: "tooSlow", rifeFallbackMs: 31.4 })).toBe(
+      "This Mac can’t make RIFE’s images in time for this game (31 ms an image), so VideoToolbox is making them. To try RIFE again, pick VideoToolbox, then RIFE.",
+    )
+    expect(reason({ rifeFallback: "failed" })).toBe("RIFE failed several times, so VideoToolbox makes the images until PlayFX restarts.")
+    expect(reason({ rifeFallback: "unsupported" })).toBe("RIFE isn’t available on this Mac, so VideoToolbox makes the images.")
+    // RIFE making them, or not picked; no stream, or no word from the renderer yet.
+    expect(reason({ engine: "rife" })).toBeUndefined()
+    expect(reason({ rifeFallback: "tooSlow" }, false)).toBeUndefined()
+    expect(rifeReason({ ...status(), pacing: null })).toBeUndefined()
+  })
+})
+
 describe("upscaleIdle", () => {
   const pacing: PacingStats = {
     generatedFps: 0, skippedFrames: 0, missedInterpolations: 0, delayMs: 0,
     interpolation: "off", upscale: "metalfx", ml: "off", displayHz: 0, streamFps: 0, gameFps: 0, repeatedFrames: 0, wifiStalls: false,
+    engine: "videoToolbox", rifeSupported: false, rifeFallback: "", rifeFallbackMs: 0,
   }
   it("says why the chosen upscaler isn't enlarging the picture", () => {
     expect(upscaleIdle(null)).toBeUndefined()
@@ -560,10 +586,19 @@ describe("statRows", () => {
   const idlePacing: PacingStats = {
     generatedFps: 0, skippedFrames: 0, missedInterpolations: 0, delayMs: 0,
     interpolation: "off", upscale: "metalfx", ml: "off", displayHz: 60, streamFps: 60, gameFps: 0, repeatedFrames: 0, wifiStalls: false,
+    engine: "videoToolbox", rifeSupported: false, rifeFallback: "", rifeFallbackMs: 0,
   }
   const at1080 = (pacing: Partial<PacingStats>, rates?: DropRates) =>
     statRows({ ...status({ width: 1920, height: 1080 }), pacing: { ...idlePacing, ...pacing } }, 60, 5, undefined, rates)
   const find = (rows: readonly StatRow[], label: string) => rows.find((row) => row.label === label)
+
+  it("names the engine when RIFE is picked: RIFE itself, or VideoToolbox standing in", () => {
+    const row = (pacing: Partial<PacingStats>) => find(at1080({ interpolation: "on", generatedFps: 30, ...pacing }), "Frame interpolation")
+    expect(row({ engine: "rife" })).toMatchObject({ value: "30/s · RIFE", inline: "+30 generated · RIFE" })
+    expect(row({ rifeFallback: "tooSlow", rifeFallbackMs: 31 })).toMatchObject({ value: "30/s · RIFE too slow, VideoToolbox" })
+    expect(row({ rifeFallback: "failed" })).toMatchObject({ value: "30/s · VideoToolbox" })
+    expect(row({})).toMatchObject({ value: "30/s", inline: "+30 generated" })
+  })
 
   it("counts the in-between images shown, and says why there are none", () => {
     expect(find(at1080({ interpolation: "on", generatedFps: 29.6 }), "Frame interpolation"))

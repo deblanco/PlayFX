@@ -323,6 +323,7 @@ describe("the stall warning while streaming", () => {
   const pacing: PacingStats = {
     generatedFps: 0, skippedFrames: 0, missedInterpolations: 0, delayMs: 0, interpolation: "off", upscale: "metalfx",
     ml: "off", displayHz: 60, streamFps: 60, gameFps: 0, repeatedFrames: 0, wifiStalls: true,
+    engine: "videoToolbox", rifeSupported: false, rifeFallback: "", rifeFallbackMs: 0,
   }
   const stalling = () => screen.queryByText("The Wi-Fi keeps stalling")
 

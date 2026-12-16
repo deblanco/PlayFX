@@ -73,6 +73,8 @@ export const ConnectionRoute = Schema.Literals(["auto", "local", "internet"])
 /** How much room the pacing keeps for late frames: balanced, the lowest delay (in full screen without frame
  * interpolation, frames also skip the wait for the screen's refresh), or the smoothest. */
 export const LatencyProfile = Schema.Literals(["balanced", "lowest", "smoothest"])
+/** The engine that makes SDR streams' in-between images: Apple's VideoToolbox, or RIFE (a neural network, ×2 only). */
+export const InterpolationEngine = Schema.Literals(["videoToolbox", "rife"])
 
 /** Picture settings, applied to every frame without reconnecting (StreamCore's RenderParams). */
 export const RenderParams = Schema.Struct({
@@ -95,6 +97,7 @@ export const RenderParams = Schema.Struct({
   /** Color-manage the output as sRGB; off shows the display's native, more saturated colors. */
   accurateColor: Schema.Boolean,
   latencyProfile: LatencyProfile,
+  interpolationEngine: InterpolationEngine,
 })
 export type RenderParams = typeof RenderParams.Type
 
@@ -111,6 +114,7 @@ export const Settings = Schema.Struct({
   deband: since(Strength, 0),
   mlUpscale: since(Schema.Boolean, true),
   frameInterpolation: since(Schema.Boolean, false),
+  interpolationEngine: since(InterpolationEngine, "videoToolbox"),
   latencyProfile: since(LatencyProfile, "balanced"),
   view: since(PictureView, "enhanced"),
   colorMatrix: since(ColorMatrix, "auto"),
@@ -151,6 +155,7 @@ export const ProfileSettings = Schema.Struct({
   deband: Settings.fields.deband,
   mlUpscale: Settings.fields.mlUpscale,
   frameInterpolation: Settings.fields.frameInterpolation,
+  interpolationEngine: Settings.fields.interpolationEngine,
   latencyProfile: Settings.fields.latencyProfile,
   colorMatrix: Settings.fields.colorMatrix,
   colorRange: Settings.fields.colorRange,
@@ -182,6 +187,7 @@ export const defaultSettings: Settings = {
   deband: 0,
   mlUpscale: true,
   frameInterpolation: true,
+  interpolationEngine: "videoToolbox",
   latencyProfile: "balanced",
   view: "enhanced",
   colorMatrix: "auto",
@@ -389,6 +395,14 @@ export const PacingStats = Schema.Struct({
   /** Frames keep stopping and coming in a burst at a steady period, none lost: the Wi-Fi's periodic stall, as
    * AirDrop and Handoff's radio makes it (see docs/NETWORK.md). */
   wifiStalls: since(Schema.Boolean, false),
+  /** The engine making the SDR stream's in-between images (HDR streams: MetalFX's, said as "videoToolbox"). */
+  engine: since(InterpolationEngine, "videoToolbox"),
+  /** RIFE can run on this Mac (its models, macOS 15, where frame interpolation can). */
+  rifeSupported: since(Schema.Boolean, false),
+  /** RIFE is picked but VideoToolbox makes the images: it can't run here, it kept failing (until the app restarts),
+   * or it can't keep up with this game (`rifeFallbackMs`: what an image cost it then). Empty otherwise. */
+  rifeFallback: since(Schema.Literals(["", "unsupported", "failed", "tooSlow"]), ""),
+  rifeFallbackMs: since(Schema.Number, 0),
 })
 export type PacingStats = typeof PacingStats.Type
 

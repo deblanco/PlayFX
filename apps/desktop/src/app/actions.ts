@@ -31,6 +31,7 @@ import {
   framesPerSecond,
   hudStats,
   interpolationReason,
+  rifeReason,
   reorderLine,
   statRows,
   upscaleIdle,
@@ -492,7 +493,12 @@ export const applyStartup = (settings: Settings): Effect.Effect<Capabilities, Co
   yield* applyDetailedLogs(settings.detailedLogs)
   yield* Effect.ignore(applyAudio(settings))
   yield* core.setTouchpadTouches(settings.touchpadTouches)
-  return { metalfx: status.metalfxSupported, ml: status.mlSupported, interpolation: status.interpolationSupported }
+  return {
+    metalfx: status.metalfxSupported,
+    ml: status.mlSupported,
+    interpolation: status.interpolationSupported,
+    rife: status.pacing?.rifeSupported ?? false,
+  }
 })
 
 export const startup: Effect.Effect<Startup, CoreError | StorageError, Core | Preferences> = Effect.gen(function* () {
@@ -752,6 +758,8 @@ export interface LiveStats {
   readonly upscaleIdle?: string
   /** What Frame interpolation is doing, for its switch (see `interpolationReason`). */
   readonly interpolationReason?: string
+  /** Why RIFE, picked, isn't making the images (see `rifeReason`). */
+  readonly rifeReason?: string
   /** The stream's frames show the Wi-Fi's periodic stall (`PacingStats.wifiStalls`). */
   readonly wifiStalls: boolean
 }
@@ -774,6 +782,7 @@ export const pollStats = (report: (stats: LiveStats) => void, requestedHeight?: 
       const mbps = megabitsPerSecond(previous, sample)
       const idle = upscaleIdle(status.pacing)
       const interpolation = interpolationReason(status)
+      const rife = rifeReason(status)
       const pacing = status.pacing
       // No stream (or a reconnect between two): start over.
       const window = yield* Ref.updateAndGet(drops, (samples) =>
@@ -785,6 +794,7 @@ export const pollStats = (report: (stats: LiveStats) => void, requestedHeight?: 
         rows: statRows(status, fps, mbps, requestedHeight, dropRates(window)),
         ...(idle === undefined ? {} : { upscaleIdle: idle }),
         ...(interpolation === undefined ? {} : { interpolationReason: interpolation }),
+        ...(rife === undefined ? {} : { rifeReason: rife }),
         wifiStalls: status.stream.active && pacing?.wifiStalls === true,
       })
     })

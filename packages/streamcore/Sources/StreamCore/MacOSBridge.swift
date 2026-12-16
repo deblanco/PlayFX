@@ -152,7 +152,8 @@ public func sc_shown_fps() -> Double {
 /// nothing), and how far behind the stream clock images show (ms). All counts are totals for the stream.
 /// Also what the optional picture steps are doing and why an idle one is idle (`PipelineState`), with the
 /// screen's refresh rate and the stream's frame rate, and whether frames show the Wi-Fi's periodic stall
-/// (`wifiStalls`, see `StallPattern`).
+/// (`wifiStalls`, see `StallPattern`), and the engine making SDR images (`engine`), whether RIFE can run here
+/// (`rifeSupported`) and, when picked, why it isn't making them (`rifeFallback`, with its cost when too slow).
 @_cdecl("sc_pacing_stats")
 public func sc_pacing_stats() -> UnsafeMutablePointer<CChar> {
     let pipeline = renderer?.pipeline ?? PipelineState()
@@ -174,8 +175,22 @@ public func sc_pacing_stats() -> UnsafeMutablePointer<CChar> {
         "clockRestarts": renderer?.pacingParts.restarts ?? 0,
         "wifiStalls": renderer?.wifiStalls ?? false,
         "size": renderer?.interpolationSize.map { "\($0.width)x\($0.height)" } ?? "",
+        "engine": pipeline.engine.rawValue,
+        "rifeSupported": renderer?.rifeSupported ?? false,
+        "rifeFallback": fallbackName(pipeline.rifeFallback),
+        "rifeFallbackMs": { if case .tooSlow(let ms) = pipeline.rifeFallback { return ms.rounded() }; return 0 }(),
     ]
     return json(stats)
+}
+
+/// Why RIFE isn't making the images though picked ("" when it is, or isn't picked).
+func fallbackName(_ fallback: PipelineState.RIFEFallback?) -> String {
+    switch fallback {
+    case nil: ""
+    case .unsupported: "unsupported"
+    case .failed: "failed"
+    case .tooSlow: "tooSlow"
+    }
 }
 
 /// AirDrop and Handoff's peer-to-peer Wi-Fi (AWDL): {"state": "absent" | "active" | "off" | "paused"}.

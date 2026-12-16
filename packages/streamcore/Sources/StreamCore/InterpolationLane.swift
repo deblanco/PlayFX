@@ -45,6 +45,8 @@ final class InterpolationLane {
         let warmingUp: Bool
         /// The pair's last image: its cost is the pair's (observe it once).
         let last: Bool
+        /// The engine that made it (SDR pairs: the one asked for; HDR ones: always MetalFX's, said as `.videoToolbox`).
+        var engine = InterpolationEngine.videoToolbox
     }
 
     /// Called on the lane's queue with each image made.
@@ -70,11 +72,13 @@ final class InterpolationLane {
     /// Pairs in a row that came out with no image at each size; a size that keeps failing is dropped.
     private var failures: [String: Int] = [:]
     private var interpolators: [String: MiddleFrameMaker] = [:]
-    /// Make the engine for each size: SDR pairs' and HDR pairs'.
+    /// Make the engine for each size: SDR pairs' (VideoToolbox's or RIFE's) and HDR pairs'.
     private let makeEngine: () -> MiddleFrameMaker
+    private let makeRIFEEngine: () -> MiddleFrameMaker
     private let makeHDREngine: () -> MiddleFrameMaker
     /// How the engines are doing (each turns off when it keeps failing).
     private let health: VideoProcessorHealth
+    private let rifeHealth: VideoProcessorHealth
     private let hdrHealth: VideoProcessorHealth
     private var pools: [String: CVPixelBufferPool] = [:]
     /// Time spent in each stage of the last pair (ms): cut check, scaling, interpolation, static blend.
@@ -84,13 +88,18 @@ final class InterpolationLane {
     /// Whether a pair is in hand, pairs gone without an image, and sizes that came out empty (never used again).
     private let state = OSAllocatedUnfairLock(initialState: (busy: false, busyPairs: 0, cutPairs: 0, failedPairs: 0, broken: Set<String>()))
 
-    /// `engine`: VideoToolbox's frame interpolation (reporting to `health`) unless given, for SDR pairs; `hdrEngine`:
-    /// MetalFX's (reporting to `hdrHealth`) unless given, for HDR ones.
+    /// `engine`: VideoToolbox's frame interpolation (reporting to `health`) unless given, for SDR pairs; `rifeEngine`:
+    /// RIFE's (reporting to `rifeHealth`) unless given, for SDR pairs that ask for it; `hdrEngine`: MetalFX's (reporting
+    /// to `hdrHealth`) unless given, for HDR ones.
     init?(device: MTLDevice, health: VideoProcessorHealth = .interpolation, hdrHealth: VideoProcessorHealth = .hdrInterpolation,
-          engine: (() -> MiddleFrameMaker)? = nil, hdrEngine: (() -> MiddleFrameMaker)? = nil) {
+          rifeHealth: VideoProcessorHealth = RIFEInterpolator.health,
+          engine: (() -> MiddleFrameMaker)? = nil, hdrEngine: (() -> MiddleFrameMaker)? = nil,
+          rifeEngine: (() -> MiddleFrameMaker)? = nil) {
         makeEngine = engine ?? { FrameInterpolator(health: health) }
+        makeRIFEEngine = rifeEngine ?? { RIFEInterpolator(health: rifeHealth) }
         makeHDREngine = hdrEngine ?? { HDRFrameInterpolator(device: device, health: hdrHealth) }
         self.health = health
+        self.rifeHealth = rifeHealth
         self.hdrHealth = hdrHealth
         guard let queue = device.makeCommandQueue(),
               let library = try? device.makeLibrary(source: Self.shaders, options: nil),
@@ -111,12 +120,12 @@ final class InterpolationLane {
     /// Queues the pair (previous, current) for the images `between` it (each at its phase, shown at its
     /// time; see `InBetween`); false when the lane is still busy with the last one. `done` is called on the
     /// lane's queue when the pair is over, with its images or without (a cut, a failure), before the lane
-    /// takes another. HDR pairs go to the HDR engine, others to VideoToolbox's; a pair with one of each (the moment
-    /// the stream switches) gets no images, like a cut, and the HDR engine starts afresh after it (from HDR to SDR,
-    /// it's let go: see `releaseHDREngines`).
+    /// takes another. HDR pairs go to the HDR engine, others to `engine` (VideoToolbox's or RIFE's; the other one's
+    /// models are let go); a pair with one of each (the moment the stream switches) gets no images, like a cut, and
+    /// the HDR engine starts afresh after it (from HDR to SDR, it's let go: see `releaseHDREngines`).
     @discardableResult
     func submit(previous: CVPixelBuffer, current: CVPixelBuffer, between: [InBetween.Image], steps: Int,
-                size: (width: Int, height: Int), done: (() -> Void)? = nil) -> Bool {
+                size: (width: Int, height: Int), engine: InterpolationEngine = .videoToolbox, done: (() -> Void)? = nil) -> Bool {
         let free = state.withLock { state in
             guard !state.busy else { state.busyPairs += 1; return false }
             state.busy = true
@@ -139,8 +148,10 @@ final class InterpolationLane {
                 return
             }
             stages.cut = (CACurrentMediaTime() - t0) * 1000
-            let key = Self.key(size, hdr: hdr)
-            guard let made = make(previous, current, phases: between.map(\.phase), steps: steps, size: size, hdr: hdr),
+            let engine = hdr ? .videoToolbox : engine
+            if !hdr { dropEngines(otherThan: engine) }
+            let key = Self.key(size, hdr: hdr, engine: engine)
+            guard let made = make(previous, current, phases: between.map(\.phase), steps: steps, size: size, hdr: hdr, engine: engine),
                   made.count == between.count else {
                 // A size that never gives an image (VideoToolbox couldn't start there) is dropped like an
                 // empty one, so the renderer moves to the next size instead of waiting on it.
@@ -158,7 +169,7 @@ final class InterpolationLane {
             let cost = CACurrentMediaTime() - started
             for (image, plan) in zip(made, between) {
                 onImage?(Image(buffer: image, time: plan.time, cost: cost, size: size, warmingUp: madeAt[key, default: 0] <= 2,
-                               last: plan == between.last))
+                               last: plan == between.last, engine: engine))
             }
         }
         return true
@@ -167,16 +178,27 @@ final class InterpolationLane {
     /// Whether frame interpolation is off for the rest of the run, for SDR or HDR streams: its engine kept failing.
     var hasFailed: Bool { health.isOff }
     var hdrHasFailed: Bool { hdrHealth.isOff }
+    /// Whether RIFE is off for the rest of the run (its engine kept failing): SDR pairs go back to VideoToolbox.
+    var rifeHasFailed: Bool { rifeHealth.isOff }
 
-    /// Whether a size came out empty before (and so is never used), for SDR or HDR pairs.
-    func isBroken(_ size: (width: Int, height: Int), hdr: Bool = false) -> Bool {
-        state.withLock { $0.broken.contains(Self.key(size, hdr: hdr)) }
+    /// Whether a size came out empty before (and so is never used), for SDR (with `engine`) or HDR pairs.
+    func isBroken(_ size: (width: Int, height: Int), hdr: Bool = false, engine: InterpolationEngine = .videoToolbox) -> Bool {
+        state.withLock { $0.broken.contains(Self.key(size, hdr: hdr, engine: engine)) }
     }
 
-    /// Engines and sizes are kept apart for SDR and HDR pairs.
+    /// Engines and sizes are kept apart for SDR pairs (by engine) and HDR pairs.
     private static let hdrSuffix = "/hdr"
-    private static func key(_ size: (width: Int, height: Int), hdr: Bool) -> String {
-        "\(size.width)x\(size.height)\(hdr ? hdrSuffix : "")"
+    private static let rifeSuffix = "/rife"
+    private static func key(_ size: (width: Int, height: Int), hdr: Bool, engine: InterpolationEngine = .videoToolbox) -> String {
+        "\(size.width)x\(size.height)\(hdr ? hdrSuffix : engine == .rife ? rifeSuffix : "")"
+    }
+
+    /// Lets go of the SDR engine not in use (RIFE's models are 13–19 MB each on the GPU). Its counts go with it, so
+    /// the first pairs after it's built again are seen as warming up, not as the size's real cost.
+    private func dropEngines(otherThan engine: InterpolationEngine) {
+        let kept = { (key: String) in key.hasSuffix(Self.hdrSuffix) || key.hasSuffix(Self.rifeSuffix) == (engine == .rife) }
+        interpolators = interpolators.filter { kept($0.key) }
+        madeAt = madeAt.filter { kept($0.key) }
     }
 
     /// Starts the counts over (a new stream).
@@ -192,14 +214,14 @@ final class InterpolationLane {
     func waitUntilIdle() { queue.sync {} }
 
     /// Builds the size's interpolation model ahead of the first pair that needs it (1–2 s the first time).
-    func prepare(size: (width: Int, height: Int), hdr: Bool = false) {
-        queue.async { [self] in interpolator(size, hdr: hdr).prepare(width: size.width, height: size.height) }
+    func prepare(size: (width: Int, height: Int), hdr: Bool = false, engine: InterpolationEngine = .videoToolbox) {
+        queue.async { [self] in interpolator(size, hdr: hdr, engine: engine).prepare(width: size.width, height: size.height) }
     }
 
-    private func interpolator(_ size: (width: Int, height: Int), hdr: Bool) -> MiddleFrameMaker {
-        let key = Self.key(size, hdr: hdr)
+    private func interpolator(_ size: (width: Int, height: Int), hdr: Bool, engine: InterpolationEngine) -> MiddleFrameMaker {
+        let key = Self.key(size, hdr: hdr, engine: engine)
         if let made = interpolators[key] { return made }
-        let made = hdr ? makeHDREngine() : makeEngine()
+        let made = hdr ? makeHDREngine() : engine == .rife ? makeRIFEEngine() : makeEngine()
         interpolators[key] = made
         return made
     }
@@ -209,7 +231,7 @@ final class InterpolationLane {
     /// VideoToolbox's command-buffer call would spare the first wait, but leaks a Metal shared event per call (see
     /// docs/FRAME_INTERPOLATION.md, "Which VideoToolbox call").
     private func make(_ previous: CVPixelBuffer, _ current: CVPixelBuffer, phases: [Float], steps: Int,
-                      size: (width: Int, height: Int), hdr: Bool) -> [CVPixelBuffer]? {
+                      size: (width: Int, height: Int), hdr: Bool, engine: InterpolationEngine) -> [CVPixelBuffer]? {
         defer { inFlight.removeAll() } // every command buffer is done (or never committed) by the time this returns
         let width = CVPixelBufferGetWidth(current), height = CVPixelBufferGetHeight(current)
         let format = CVPixelBufferGetPixelFormatType(current)
@@ -232,7 +254,7 @@ final class InterpolationLane {
             b = sb
         }
         stages.scale = lap()
-        guard let made = interpolator(size, hdr: hdr).make(previous: a, current: b, phases: phases, steps: steps),
+        guard let made = interpolator(size, hdr: hdr, engine: engine).make(previous: a, current: b, phases: phases, steps: steps),
               let first = made.first else { return nil }
         stages.interpolate = lap()
         // VideoToolbox can report success and write nothing (sizes it doesn't take); never show that.
@@ -241,7 +263,7 @@ final class InterpolationLane {
         // is converted to codes that are never all zero in video range, while in full range black is zero (a fade
         // to black would read as empty).
         guard hdr || !Self.isEmpty(first) else {
-            state.withLock { _ = $0.broken.insert(Self.key(size, hdr: hdr)) }
+            state.withLock { _ = $0.broken.insert(Self.key(size, hdr: hdr, engine: engine)) }
             Log.warning(.renderer, "Frame interpolation made an empty image at \(size.width)x\(size.height); not using that size")
             return nil
         }

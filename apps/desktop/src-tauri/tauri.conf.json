@@ -56,7 +56,8 @@
       "entitlements": "Entitlements.plist",
       "files": {
         "Resources/LICENSE": "../../../LICENSE",
-        "Resources/THIRD_PARTY_LICENSES": "../../../THIRD_PARTY_LICENSES"
+        "Resources/THIRD_PARTY_LICENSES": "../../../THIRD_PARTY_LICENSES",
+        "Resources/rife": "../../../packages/streamcore/Models/RIFE"
       }
     }
   }

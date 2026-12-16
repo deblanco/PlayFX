@@ -15,6 +15,8 @@ What ships, and where this script reads it from (all on disk; no network):
   - C libraries, vendored and compiled in: libopus in packages/streamcore/Sources/CLibopus and libsecp256k1
     in packages/playfxprotocol/Sources/CSecp256k1 (each one's COPYING and README.PlayFX).
   - Code adapted into PlayFX's own sources (listed by hand below).
+  - Machine-learning models bundled in the app: Practical-RIFE in packages/streamcore/Models/RIFE (its LICENSE and
+    README.PlayFX).
 
 Dual-licensed components are listed under one of their licences, preferring one whose text the package
 ships, then the simplest (MIT before Apache-2.0). Identical licence texts are printed once, after the
@@ -36,6 +38,7 @@ TAURI = os.path.join(ROOT, "apps", "desktop", "src-tauri")
 APP = os.path.join(ROOT, "apps", "desktop")
 SECP256K1 = os.path.join(ROOT, "packages", "playfxprotocol", "Sources", "CSecp256k1")
 LIBOPUS = os.path.join(ROOT, "packages", "streamcore", "Sources", "CLibopus")
+RIFE = os.path.join(ROOT, "packages", "streamcore", "Models", "RIFE")
 TARGET = "aarch64-apple-darwin"
 
 # ----------------------------------------------------------------------------------------------- helpers
@@ -473,6 +476,7 @@ def collect():
     comps += rust_std()
     comps += native_libraries()
     comps += adapted_code()
+    comps += bundled_models()
     return comps
 
 
@@ -496,6 +500,16 @@ def native_libraries():
     comps.append(component(origin, "Opus (libopus)", "%s (commit %s), vendored in StreamCore" % (m.group(1), m.group(3)),
                            m.group(2), "BSD-3-Clause", [notice("BSD-3-Clause", read(os.path.join(LIBOPUS, "COPYING")))]))
     return comps
+
+
+def bundled_models():
+    """Models converted from third-party weights and bundled in the app (Contents/Resources)."""
+    m = re.search(r"Practical-RIFE v([\d.]+) \((https://\S+),", read(os.path.join(RIFE, "README.PlayFX")))
+    if not m:
+        sys.exit("third-party-licenses: no version in %s/README.PlayFX" % RIFE)
+    return [component("Machine-learning models (bundled)", "Practical-RIFE (frame interpolation model)",
+                      "%s, converted to Core ML in packages/streamcore/Models/RIFE" % m.group(1), m.group(2), "MIT",
+                      [notice("MIT", read(os.path.join(RIFE, "LICENSE")))])]
 
 
 def adapted_code():
@@ -551,7 +565,8 @@ def render(comps):
     w(RULE)
     w("Components")
     w(RULE)
-    origins = ["C libraries (statically linked)", "Code adapted into PlayFX's sources", "Rust standard library (app binary)",
+    origins = ["C libraries (statically linked)", "Code adapted into PlayFX's sources", "Machine-learning models (bundled)",
+               "Rust standard library (app binary)",
                "Rust crates (app binary)", "npm packages (web UI)"]
     for origin in origins:
         members = sorted((c for c in comps if c["origin"] == origin), key=lambda c: (c["name"].lower(), c["version"]))

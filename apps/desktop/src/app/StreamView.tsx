@@ -353,6 +353,7 @@ export const StreamView = ({
         settings={settings}
         capabilities={capabilities}
         {...(stats.upscaleIdle === undefined ? {} : { upscaleIdle: stats.upscaleIdle })}
+        {...(stats.rifeReason === undefined ? {} : { rifeReason: stats.rifeReason })}
         {...(stats.interpolationReason === undefined ? {} : { interpolationReason: stats.interpolationReason })}
         onChange={onSettingsChange}
         reconnect={reconnect}
