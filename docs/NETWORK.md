@@ -282,6 +282,36 @@ These are one or two runs each, on one network; treat them as direction, not pre
 - **Wire the PS5** if you can. Only the Mac's side is then wireless.
 - **5 or 6 GHz** on the Mac, near the access point.
 
+### A VPN that routes the console's subnet
+
+A VPN on the Mac can take the console's traffic even at home. Tailscale with "use Tailscale subnets" on, while
+another device on the tailnet advertises the console's subnet, routes every packet to the console through the
+tunnel (`utun`, MTU 1280). If the link to that device isn't direct, it goes through one of Tailscale's relays. Check
+the route with `route -n get <console IP>`: the interface should be the Wi-Fi or Ethernet (`en0`…), not `utun…`.
+Turn that setting off, or stop advertising the subnet, to play on the LAN.
+
+### Measured through a relayed VPN (2026-12-16)
+
+One console round ran this way: PS5 (GTA VI) → the console's LAN → another Mac advertising the subnet → a
+Tailscale relay → this Mac. The ping was 11–13 ms. `psrp stream` with `/status` every 2 s, the camera spun with
+the right stick as load:
+
+| Stream | Console's bitrate target | Decoded | Lost frames | Reorder wait | Holes filled / lost, queue-full skips |
+|---|---|---|---|---|---|
+| 1080p60 HEVC, idle, spin, walk (55 s) | 14.6 Mbit/s | 58–62 fps | 0 | 14–16 ms | 0 / 0, 0 |
+| 720p60 HEVC, spin (20 s) | 9.7 Mbit/s | 61 fps | 0 | 15 ms | 0 / 0, 0 |
+| 1080p30 HDR, idle and spin (110 s, second try) | 14.6 Mbit/s | 30 fps | 0 | 16 ms | 0 / 0, 0 |
+| 1080p30 HDR, first try | 10 → 6.5 Mbit/s | stopped after 40 s | 1504 | 3 ms | 0 / 1700+, 0 |
+
+- **The reorder wait stayed at its 16 ms start** (14–16 ms): with no holes or late packets on this path,
+  nothing pulled it down. Whether it settles at 3–8 ms on a LAN (PLAN §4 7c) needs a LAN round.
+- **The first HDR try lost the video** 40 s in: almost no bytes arrived for over a minute, the console lowered
+  its target from 10 to 6.5 Mbit/s, and the session stayed up. The same settings ran clean for 110 s straight
+  after, so it was the path, not HDR. The app's stall watch would have reconnected.
+- **Latency** (`/latency-test`, the control centre answering Right/Left): 118 ms median at 1080p60 (36–201),
+  132 ms on a second try, 135 ms at 1080p30 HDR (125–160).
+- Steady Wi-Fi couldn't be compared: it asks for the administrator password, and no one was at the Mac.
+
 ## Measuring
 
 All of these work without the UI:

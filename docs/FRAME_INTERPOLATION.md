@@ -732,6 +732,12 @@ swift build -c release --product psrp      # release: the PSNR loop is slow in d
 # Predict (forecast) quality and cost against holding the frame and the VT midpoint
 .build/release/psrp predict clip.mov --frames 161 --size 1920x1080 [--pan 8,3] [--flow-scale 0.25]
 
+# Footage from the console: decoded frames to ProRes in ~/Movies/psrp, from a running `psrp stream`
+curl -H "X-PSRP: 1" "127.0.0.1:7777/record?name=gta-1080-spin.mov&seconds=20"
+
+# The comparison video of the modes (split screens, 4K at 120 fps) from those clips
+.build/release/psrp showcase --clips DIR --out modes.mov --icon ../../apps/desktop/src-tauri/icons/icon.png
+
 # RIFE against VT and repeating the frame (a model from Practical-RIFE's README, converted first)
 python3 scripts/convert-rife.py --train-log path/to/train_log --size 1280x768 [--scale 0.5] --out rife.mlpackage
 .build/release/psrp rife clip.mov --model rife.mlpackage --size 1280x720 --frames 121 --units gpu [--pan 8,3]

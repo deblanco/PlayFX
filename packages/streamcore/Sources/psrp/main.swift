@@ -24,6 +24,7 @@ import StreamCore
 //          whether a game slower than the stream comes as repeats and how small they are
 //        control API on http://127.0.0.1:PORT
 //          /status  /snapshot.png  /press?buttons=cross,up&ms=120  /stick?lx=0&ly=-32767&ms=300
+//          /record?name=clip.mov&seconds=20 (decoded frames to ProRes, in ~/Movies/psrp)
 //          /hold?buttons=r2  /release  /keyframe  /latency-test?trials=5  /sleep  /quit  /type?text=hi&done=accept (console keyboard)  /frameinfo (latest frame's colorimetry)
 //          /render.png?mode=metalfx|bilinear|compare&sharpness=0.3&deblock=0&deband=0&chroma=bicubic&w=3840&h=2160   latest frame, on the GPU
 //                       (compare = left baseline, right MetalFX + sharpness; bilinear defaults to sharpness 0)
@@ -31,6 +32,7 @@ import StreamCore
 //                       (also &ml=1: Apple ML super-resolution first, for streams up to 1280 px wide)
 //   psrp interpolate <in.mov> [--out out.mov] [--frames N]   frame interpolation bench on a video file (no console)
 //   psrp predict <in.mov> [--size WxH] [--pan DX,DY]           Predict (forecast) spike: quality and cost (no console)
+//   psrp showcase --clips DIR --out showcase.mov [--icon icon.png] [--fps 120]   comparison video of the modes (no console)
 //   psrp rife <in.mov> --model M.mlpackage [--size WxH] [--pan DX,DY] [--units all|ane|gpu]   RIFE benchmark (no console)
 //   psrp play <clip.mov> [--interpolate] [--jitter MS] [--seconds N] [--screen NAME]   frame pacing on a real screen
 //   psrp pad [--port 7778]                  the Mac's controller without a console: live state, rumble and
@@ -169,6 +171,9 @@ func run() throws {
 
     case "rife":
         try rife(args)
+
+    case "showcase":
+        try showcase(args)
 
     case "play":
         try play(args)
@@ -452,6 +457,17 @@ func handle(path: String, query: [String: String], _ ctl: Controller) -> (Int, S
             return ok()
         case "/release":
             ctl.queue.async { ctl.held = ControllerState(); ctl.apply(ctl.held) }
+            return ok()
+        case "/record":
+            // /record?name=clip.mov&seconds=20 — the decoded frames, as they arrive, to ProRes in ~/Movies/psrp
+            // (Record.swift). Only a plain new file name there: no paths, nothing overwritten.
+            guard let name = query["name"], !name.hasPrefix("."),
+                  name.range(of: #"^[A-Za-z0-9._-]+\.mov$"#, options: .regularExpression) != nil else {
+                throw fail("usage: /record?name=clip.mov&seconds=20 (letters, digits, . _ -; saved in ~/Movies/psrp)")
+            }
+            let url = FrameRecorder.directory.appendingPathComponent(name)
+            guard !FileManager.default.fileExists(atPath: url.path) else { throw fail("\(url.path) already exists") }
+            ctl.record(to: url, seconds: min(max(Double(query["seconds"] ?? "") ?? 10, 1), 120))
             return ok()
         case "/keyframe":
             ctl.session.requestKeyframe()

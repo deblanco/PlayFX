@@ -3,7 +3,10 @@
 Roadmap and gap list for **PlayFX** — a macOS PS5 (and PS4) Remote Play client.
 Status legend: ✅ done · 🔶 partial · ❌ not started.
 
-Last updated 2026-12-16, after **the withheld picture fixed on the console**: a PS5 sends display notice B alone when
+Last updated 2026-12-16, after **the console round and the modes video**: `psrp stream`'s `/record` keeps real
+footage (ProRes, in ~/Movies/psrp) and `psrp showcase` renders a 4K120 split-screen comparison of every picture mode
+from it through the app's own renderer; the round ran over a relayed Tailscale subnet route (NETWORK.md). Before
+that, **the withheld picture fixed on the console**: a PS5 sends display notice B alone when
 its control centre opens, so B now counts only after A `01` (PlayFXProtocol 902 tests, 97.5% lines). Before that,
 **the RIFE benchmark** (from PushFPS, second pass; not built): Practical-RIFE on Core ML
 runs only on the GPU, at 4–5× VideoToolbox's cost, with no better worst tile (`psrp rife`; counts unchanged). Before
@@ -1780,10 +1783,12 @@ and the network console round.
    gets "didn't answer pairing through PSN" or "didn't accept" (which one isn't known yet). *(P0)*
 10b. **From PushFPS and Veyra, second pass** (2026-12-16, see §2): ~~the latency profile~~ (built, unit tests
    only); ~~the Predict spike~~ (done: not built, cost); ~~a reason for a black picture~~ (built, unit tests only);
-   ~~the RIFE benchmark~~ (done: not built, cost on the GPU, no better worst tile); next, one
-   console round on the LAN with the camera spin: §4 7c's reorder wait and a stream with Steady Wi-Fi off and on
-   (`/status` every 2 s), the latency profiles with `POST /latency-test`, and a video app on the PS5.
-   *(P1)*
+   ~~the RIFE benchmark~~ (done: not built, cost on the GPU, no better worst tile); ~~a console round~~ (2026-12-16,
+   owner away, through `psrp`: it ran over a relayed Tailscale subnet route, not the LAN, see NETWORK.md "A VPN
+   that routes the console's subnet"; clean at 1080p60, 720p60 and 1080p30 HDR but one HDR drop on the path; it
+   found and fixed the control centre's notice B; footage recorded for `psrp showcase`). Left, with the owner on the
+   LAN (Tailscale's subnet routes off): §4 7c's reorder wait, Steady Wi-Fi off and on (needs the password), the
+   latency profiles in the app, and a video app on the PS5 for a real withheld picture. *(P1)*
 11. **Our own Remote Play protocol** (branch `deblanco/rewrite-ps-remote-core`, see P4): ~~the facts-only spec for
    discovery, wake, registration, session init and ctrl~~ (done 2026-11-23); ~~the Swift discovery, wake and
    registration from the spec~~ (done 2026-11-23); ~~one hardware round: discover, wake and pair the PS5~~ (done 2026-11-23,
