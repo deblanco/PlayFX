@@ -22,40 +22,13 @@ func rife(_ args: Args) throws {
 
     let units: [String: MLComputeUnits] = ["all": .all, "ane": .cpuAndNeuralEngine, "gpu": .cpuAndGPU, "cpu": .cpuOnly]
     guard let computeUnits = units[args["units"] ?? "all"] else { throw fail(usage) }
-    let config = MLModelConfiguration()
-    config.computeUnits = computeUnits
-    let url = URL(fileURLWithPath: modelPath)
-    let compiled = url.pathExtension == "mlmodelc" ? url : try blocking { try await MLModel.compileModel(at: url) }
-    let loadStart = DispatchTime.now().uptimeNanoseconds
-    let model = try MLModel(contentsOf: compiled, configuration: config)
-    let loadMs = Double(DispatchTime.now().uptimeNanoseconds - loadStart) / 1e6
-    guard let image = model.modelDescription.inputDescriptionsByName["img0"]?.imageConstraint else { throw fail("not a RIFE model: no img0 image input") }
-    let modelWidth = image.pixelsWide, modelHeight = image.pixelsHigh
-    guard modelWidth >= width, modelHeight >= height else { throw fail("the model is \(modelWidth)x\(modelHeight), smaller than \(width)x\(height)") }
-    print("RIFE: \(url.lastPathComponent), \(modelWidth)x\(modelHeight) for \(width)x\(height)"
+    let rife = try RIFEModel(path: modelPath, units: computeUnits, clip: clip)
+    print("RIFE: \(URL(fileURLWithPath: modelPath).lastPathComponent), \(rife.modelWidth)x\(rife.modelHeight) for \(width)x\(height)"
           + (clip.pan.count == 2 ? ", synthetic pan \(clip.pan[0]),\(clip.pan[1]) px a frame" : "")
-          + "; compute units \(args["units"] ?? "all"); loaded in \(Int(loadMs)) ms")
-    if #available(macOS 14.4, *) { print("operations by device: \(try placement(compiled, config))") }
-
-    // The frame as BGRA at the model's size: the picture top left, the padding black (as Practical-RIFE pads).
-    func padded(_ frame: CVPixelBuffer) -> CVPixelBuffer? {
-        guard let small = clip.bgra(frame), let out = clip.buffer(kCVPixelFormatType_32BGRA, modelWidth, modelHeight) else { return nil }
-        copyRows(from: small, to: out, width: width, height: height, clearing: true)
-        return out
-    }
-    func cropped(_ made: CVPixelBuffer) -> CVPixelBuffer? {
-        guard let out = clip.buffer(kCVPixelFormatType_32BGRA, width, height) else { return nil }
-        copyRows(from: made, to: out, width: width, height: height, clearing: false)
-        return out
-    }
-    let timestep = try MLMultiArray(shape: [1, 1, 1, 1], dataType: .float32)
-    timestep[0] = 0.5
-    func middle(_ a: CVPixelBuffer, _ b: CVPixelBuffer) throws -> CVPixelBuffer? {
-        let inputs = try MLDictionaryFeatureProvider(dictionary: [
-            "img0": MLFeatureValue(pixelBuffer: a), "img1": MLFeatureValue(pixelBuffer: b), "timestep": MLFeatureValue(multiArray: timestep),
-        ])
-        return try model.prediction(from: inputs).featureValue(for: "middle")?.imageBufferValue
-    }
+          + "; compute units \(args["units"] ?? "all"); loaded in \(Int(rife.loadMs)) ms")
+    if #available(macOS 14.4, *) { print("operations by device: \(try placement(rife.compiled, rife.config))") }
+    let padded = rife.padded, cropped = rife.cropped
+    func middle(_ a: CVPixelBuffer, _ b: CVPixelBuffer) throws -> CVPixelBuffer? { try rife.predict(a, b, at: 0.5) }
 
     let interpolator = FrameInterpolator.isAvailable ? FrameInterpolator() : nil
     var modelTimes: [Double] = [], aroundTimes: [Double] = [], vtTimes: [Double] = []
@@ -101,6 +74,69 @@ func rife(_ args: Args) throws {
     print(benchLine("RIFE midpoint", scores.rife))
     print(benchLine("VideoToolbox midpoint", scores.vt))
     print(benchLine("repeat previous", scores.repeat))
+}
+
+/// Practical-RIFE in Core ML (scripts/convert-rife.py) for one clip's frames: pads them to the model's size, runs it
+/// at a timestep, and crops back.
+final class RIFEModel {
+    let model: MLModel
+    let compiled: URL
+    let config: MLModelConfiguration
+    let modelWidth: Int, modelHeight: Int
+    let loadMs: Double
+    private let clip: BenchClip
+
+    init(path: String, units: MLComputeUnits, clip: BenchClip) throws {
+        self.clip = clip
+        config = MLModelConfiguration()
+        config.computeUnits = units
+        let url = URL(fileURLWithPath: path)
+        compiled = url.pathExtension == "mlmodelc" ? url : try blocking { try await MLModel.compileModel(at: url) }
+        let loadStart = DispatchTime.now().uptimeNanoseconds
+        model = try MLModel(contentsOf: compiled, configuration: config)
+        loadMs = Double(DispatchTime.now().uptimeNanoseconds - loadStart) / 1e6
+        guard let image = model.modelDescription.inputDescriptionsByName["img0"]?.imageConstraint else { throw fail("not a RIFE model: no img0 image input") }
+        modelWidth = image.pixelsWide
+        modelHeight = image.pixelsHigh
+        guard modelWidth >= clip.width, modelHeight >= clip.height else {
+            throw fail("the model is \(modelWidth)x\(modelHeight), smaller than \(clip.width)x\(clip.height)")
+        }
+    }
+
+    /// The frame as BGRA at the model's size: the picture top left, the padding black (as Practical-RIFE pads).
+    func padded(_ frame: CVPixelBuffer) -> CVPixelBuffer? {
+        guard let small = clip.bgra(frame), let out = clip.buffer(kCVPixelFormatType_32BGRA, modelWidth, modelHeight) else { return nil }
+        copyRows(from: small, to: out, width: clip.width, height: clip.height, clearing: true)
+        return out
+    }
+
+    /// The model's image cut back to the clip's size, as BGRA.
+    func cropped(_ made: CVPixelBuffer) -> CVPixelBuffer? {
+        guard let out = clip.buffer(kCVPixelFormatType_32BGRA, clip.width, clip.height) else { return nil }
+        copyRows(from: made, to: out, width: clip.width, height: clip.height, clearing: false)
+        return out
+    }
+
+    /// The model's image at `t` (0–1) between two padded frames.
+    func predict(_ a: CVPixelBuffer, _ b: CVPixelBuffer, at t: Float) throws -> CVPixelBuffer? {
+        let timestep = try MLMultiArray(shape: [1, 1, 1, 1], dataType: .float32)
+        timestep[0] = NSNumber(value: t)
+        let inputs = try MLDictionaryFeatureProvider(dictionary: [
+            "img0": MLFeatureValue(pixelBuffer: a), "img1": MLFeatureValue(pixelBuffer: b), "timestep": MLFeatureValue(multiArray: timestep),
+        ])
+        return try model.prediction(from: inputs).featureValue(for: "middle")?.imageBufferValue
+    }
+
+    /// The images at `phases` between two of the clip's NV12 frames, as NV12 at the clip's size (what the renderer takes).
+    func make(previous: CVPixelBuffer, current: CVPixelBuffer, phases: [Float]) throws -> [CVPixelBuffer] {
+        guard let a = padded(previous), let b = padded(current) else { throw fail("can't pad a frame") }
+        return try phases.map { t in
+            guard let made = try predict(a, b, at: t), let image = cropped(made),
+                  let nv12 = clip.convert(image, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, clip.width, clip.height)
+            else { throw fail("RIFE gave no image") }
+            return nv12
+        }
+    }
 }
 
 /// Copies the top-left `width`x`height` BGRA pixels of `source` into `destination`, first blacking out the rest of

@@ -7,19 +7,26 @@ import Foundation
 import ImageIO
 import StreamCore
 
-// psrp showcase --clips DIR --out showcase.mov [--icon icon.png] [--fps 120]
+// psrp showcase --clips DIR --out showcase.mov [--icon icon.png] [--fps 120] [--rife model.mlpackage]
 // A comparison video of the picture modes on real footage (clips recorded with `/record`): each segment is a split
 // screen, a slanted line between the stream as it arrives and a mode, each side drawn by its own StreamRenderer at
 // 4K with the app's settings; frame generation pairs the game's 30 real frames a second with VideoToolbox's ×4
 // (¼, ½, ¾ between each pair), the in-between images the app makes on a 120 Hz screen. The clips it reads:
 // gta-1080-walk.mov, gta-1080-idle.mov, gta-720-spin.mov (all 60 fps streams) and gta-1080-spin.mov.
+// --rife makes a second video instead: VideoToolbox ×4 against RIFE ×4 (a 1080p model from scripts/convert-rife.py, run
+// on the GPU) on the same real frames.
 
 private let outWidth = 3840, outHeight = 2160
 private let ice = CGColor(srgbRed: 0xa9 / 255, green: 0xc8 / 255, blue: 1, alpha: 1)
 
+/// What a side shows between the game's real frames: the stream as it comes (no frame generation), each real frame
+/// held, or images made between them by VideoToolbox (the app's engine) or RIFE (`psrp rife`'s model).
+private enum Motion { case stream, hold, videoToolbox, rife }
+
 private struct Side {
     let label: String
     let params: RenderParams
+    var motion = Motion.stream
 }
 
 private struct Segment {
@@ -32,7 +39,8 @@ private struct Segment {
     let right: Side
     /// The part of the 4K picture to show, enlarged (nil: all of it).
     let zoom: CGRect?
-    var frameGeneration = false
+    /// The game's real frames, with images made after each one on a side.
+    var frameGeneration: Bool { left.motion != .stream || right.motion != .stream }
 }
 
 private func params(_ upscaler: UpscaleMode, sharpness: Float = 0, deblock: Float = 0, deband: Float = 0, ml: Bool = false) -> RenderParams {
@@ -45,29 +53,51 @@ private func params(_ upscaler: UpscaleMode, sharpness: Float = 0, deblock: Floa
     return p
 }
 
+private let enhanced = params(.metalFX, sharpness: 0.3)
+
+/// The modes video: every picture mode against the stream as it arrives.
+private let modeSegments = [
+    Segment(title: "Upscaling", detail: "1080p stream to 4K: MetalFX + sharpening 0.3", clip: "gta-1080-walk.mov", skip: 1, seconds: 8,
+            left: Side(label: "Original", params: params(.bilinear)), right: Side(label: "PlayFX Enhanced", params: enhanced),
+            zoom: CGRect(x: 0.18, y: 0.08, width: 0.62, height: 0.62)),
+    Segment(title: "Clean-up", detail: "Deblock 0.5 + deband 0.5 on top: smoother night sky and shadows", clip: "gta-1080-idle.mov", skip: 1, seconds: 7,
+            left: Side(label: "Enhanced", params: enhanced),
+            right: Side(label: "+ Deblock + Deband", params: params(.metalFX, sharpness: 0.3, deblock: 0.5, deband: 0.5)),
+            zoom: CGRect(x: 0.30, y: 0.02, width: 0.5, height: 0.5)),
+    Segment(title: "ML super-resolution", detail: "720p stream to 4K: Apple ML super-resolution, then MetalFX", clip: "gta-720-spin.mov", skip: 2, seconds: 7,
+            left: Side(label: "Original 720p", params: params(.bilinear)),
+            right: Side(label: "ML + MetalFX", params: params(.metalFX, sharpness: 0.3, ml: true)),
+            zoom: CGRect(x: 0.2, y: 0.1, width: 0.6, height: 0.6)),
+    Segment(title: "Frame generation", detail: "30 real frames a second, ×4 with VideoToolbox frame interpolation (120 Hz screens)",
+            clip: "gta-1080-spin.mov", skip: 2, seconds: 8,
+            left: Side(label: "30 FPS", params: enhanced, motion: .hold),
+            right: Side(label: "120 FPS ×4", params: enhanced, motion: .videoToolbox), zoom: nil),
+]
+
+/// The RIFE video: the app's engine against RIFE, both ×4 on the same real frames.
+private let rifeSegments = [
+    Segment(title: "Camera spin", detail: "Both ×4 from the same 30 real frames a second · VideoToolbox 15 ms an image, RIFE 64 ms (1080p, M2 Pro)",
+            clip: "gta-1080-spin.mov", skip: 2, seconds: 8,
+            left: Side(label: "VideoToolbox ×4", params: enhanced, motion: .videoToolbox),
+            right: Side(label: "RIFE 4.25 ×4", params: enhanced, motion: .rife), zoom: nil),
+    Segment(title: "Up close", detail: "The same spin, enlarged: where fast edges tear or smear in the made images",
+            clip: "gta-1080-spin.mov", skip: 11, seconds: 7,
+            left: Side(label: "VideoToolbox ×4", params: enhanced, motion: .videoToolbox),
+            right: Side(label: "RIFE 4.25 ×4", params: enhanced, motion: .rife),
+            zoom: CGRect(x: 0.25, y: 0.2, width: 0.5, height: 0.5)),
+    Segment(title: "Walking", detail: "Slow motion, a moving character: the case both handle best",
+            clip: "gta-1080-walk.mov", skip: 1, seconds: 7,
+            left: Side(label: "VideoToolbox ×4", params: enhanced, motion: .videoToolbox),
+            right: Side(label: "RIFE 4.25 ×4", params: enhanced, motion: .rife), zoom: nil),
+]
+
 func showcase(_ args: Args) throws {
-    guard let dir = args["clips"], let out = args["out"] else { throw fail("usage: psrp showcase --clips DIR --out showcase.mov [--icon icon.png] [--fps 120]") }
+    let usage = "usage: psrp showcase --clips DIR --out showcase.mov [--icon icon.png] [--fps 120] [--rife model.mlpackage]"
+    guard let dir = args["clips"], let out = args["out"] else { throw fail(usage) }
     guard FrameInterpolator.isAvailable else { throw fail("frame interpolation isn't available on this Mac") }
     let fps = Int(args["fps"] ?? "") ?? 120
-    let original = Side(label: "Original", params: params(.bilinear))
-    let enhanced = params(.metalFX, sharpness: 0.3)
-    let segments = [
-        Segment(title: "Upscaling", detail: "1080p stream to 4K: MetalFX + sharpening 0.3", clip: "gta-1080-walk.mov", skip: 1, seconds: 8,
-                left: original, right: Side(label: "PlayFX Enhanced", params: enhanced),
-                zoom: CGRect(x: 0.18, y: 0.08, width: 0.62, height: 0.62)),
-        Segment(title: "Clean-up", detail: "Deblock 0.5 + deband 0.5 on top: smoother night sky and shadows", clip: "gta-1080-idle.mov", skip: 1, seconds: 7,
-                left: Side(label: "Enhanced", params: enhanced),
-                right: Side(label: "+ Deblock + Deband", params: params(.metalFX, sharpness: 0.3, deblock: 0.5, deband: 0.5)),
-                zoom: CGRect(x: 0.30, y: 0.02, width: 0.5, height: 0.5)),
-        Segment(title: "ML super-resolution", detail: "720p stream to 4K: Apple ML super-resolution, then MetalFX", clip: "gta-720-spin.mov", skip: 2, seconds: 7,
-                left: Side(label: "Original 720p", params: params(.bilinear)),
-                right: Side(label: "ML + MetalFX", params: params(.metalFX, sharpness: 0.3, ml: true)),
-                zoom: CGRect(x: 0.2, y: 0.1, width: 0.6, height: 0.6)),
-        Segment(title: "Frame generation", detail: "30 real frames a second, ×4 with VideoToolbox frame interpolation (120 Hz screens)",
-                clip: "gta-1080-spin.mov", skip: 2, seconds: 8,
-                left: Side(label: "30 FPS", params: enhanced), right: Side(label: "120 FPS ×4", params: enhanced),
-                zoom: nil, frameGeneration: true),
-    ]
+    let rifePath = args["rife"]
+    let segments = rifePath == nil ? modeSegments : rifeSegments
     let icon = args["icon"].flatMap { CGImageSourceCreateWithURL(URL(fileURLWithPath: $0) as CFURL, nil) }
         .flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }
 
@@ -76,8 +106,9 @@ func showcase(_ args: Args) throws {
     let opening = try BenchClip("\(dir)/\(segments[0].clip)", size: nil, pan: nil)
     for _ in 0..<Int(segments[0].skip * 60) { _ = opening.next() }
     let background = opening.next().flatMap { SideRenderer(enhanced).render($0) }.flatMap(blurred)
-    try video.card(background: background, icon: icon, lines: ["Every picture mode, on a real PS5 stream",
-                                                               "Recorded from a PS5 over Remote Play · drawn by PlayFX's own renderer"])
+    try video.card(background: background, icon: icon, lines: rifePath == nil
+        ? ["Every picture mode, on a real PS5 stream", "Recorded from a PS5 over Remote Play · drawn by PlayFX's own renderer"]
+        : ["Frame generation: VideoToolbox against RIFE", "The same PS5 footage, ×4 to 120 fps · RIFE made offline: too slow to run live"])
     for segment in segments {
         log("[showcase] \(segment.title)…")
         let clip = try BenchClip("\(dir)/\(segment.clip)", size: nil, pan: nil)
@@ -86,43 +117,57 @@ func showcase(_ args: Args) throws {
         let sourceRate = 60.0
         for _ in 0..<Int(segment.skip * sourceRate) { _ = clip.next() }
         var written = 0
-        func put(_ l: CGImage, _ r: CGImage, generated: Bool, real: Int) throws {
+        func put(_ l: CGImage, _ r: CGImage) throws {
             let t = Double(written) / Double(fps)
             try video.frame { ctx in
                 compose(ctx, left: l, right: r, segment: segment, t: t, fadeIn: t, fadeOut: segment.seconds - t)
-                if segment.frameGeneration { ticks(ctx, t: t, line: lineX(t, segment.seconds)) }
+                if segment.frameGeneration {
+                    ticks(ctx, t: t, line: lineX(t, segment.seconds), generatedLeft: segment.left.motion != .hold)
+                }
             }
             written += 1
         }
         if segment.frameGeneration {
-            // The game's real frames (repeats of a 30 fps game in a 60 fps stream dropped), each with three images after it.
-            let interpolator = FrameInterpolator()
+            // The game's real frames (repeats of a 30 fps game in a 60 fps stream dropped), each with three images
+            // after it (¼, ½, ¾) on a side that makes them, or held on one that doesn't.
+            let makers = (left: FrameInterpolator(), right: FrameInterpolator())
+            let rife = try [segment.left.motion, segment.right.motion].contains(.rife)
+                ? RIFEModel(path: rifePath ?? "", units: .cpuAndGPU, clip: clip) : nil
+            func between(_ motion: Motion, _ maker: FrameInterpolator, _ previous: CVPixelBuffer, _ frame: CVPixelBuffer) throws -> [CVPixelBuffer] {
+                switch motion {
+                case .videoToolbox: maker.make(previous: previous, current: frame, phases: [0.25, 0.5, 0.75], steps: 2) ?? []
+                case .rife: try rife?.make(previous: previous, current: frame, phases: [0.25, 0.5, 0.75]) ?? []
+                case .stream, .hold: []
+                }
+            }
             var detector = RepeatDetector()
             var previous: CVPixelBuffer?
-            var real = 0
             while written < frames, let frame = clip.next() {
                 if let previous, let difference = StreamSession.pictureDifference(previous, frame), detector.isRepeat(difference: difference) { continue }
                 defer { previous = frame }
                 guard let previous else { continue }
-                let between = interpolator.make(previous: previous, current: frame, phases: [0.25, 0.5, 0.75], steps: 2) ?? []
-                guard let shown = left.render(previous) else { throw fail("render failed") }
-                try put(shown, shown, generated: false, real: real)
-                for image in between {
-                    guard written < frames, let made = right.render(image) else { break }
-                    try put(shown, made, generated: true, real: real)
+                let made = (left: try between(segment.left.motion, makers.left, previous, frame),
+                            right: try between(segment.right.motion, makers.right, previous, frame))
+                guard let realLeft = left.render(previous), let realRight = right.render(previous) else { throw fail("render failed") }
+                try put(realLeft, realRight)
+                for i in 0..<3 where written < frames {
+                    let l = i < made.left.count ? left.render(made.left[i]) ?? realLeft : realLeft
+                    let r = i < made.right.count ? right.render(made.right[i]) ?? realRight : realRight
+                    try put(l, r)
                 }
-                real += 1
             }
         } else {
             let repeatsPerSource = max(1, Int((Double(fps) / sourceRate).rounded()))
             while written < frames, let frame = clip.next() {
                 guard let l = left.render(frame), let r = right.render(frame) else { throw fail("render failed") }
-                for _ in 0..<repeatsPerSource where written < frames { try put(l, r, generated: false, real: 0) }
+                for _ in 0..<repeatsPerSource where written < frames { try put(l, r) }
             }
         }
         log("[showcase] \(segment.title): \(written) frames")
     }
-    try video.card(background: nil, icon: icon, lines: ["Remote Play for Mac", "Upscaling · clean-up · ML super-resolution · frame generation"])
+    try video.card(background: nil, icon: icon, lines: rifePath == nil
+        ? ["Remote Play for Mac", "Upscaling · clean-up · ML super-resolution · frame generation"]
+        : ["PlayFX makes its images with VideoToolbox", "1080p: 15 ms an image on the Neural Engine · RIFE: 64 ms on the GPU MetalFX needs"])
     video.finish()
     log("[showcase] wrote \(out)")
 }
@@ -210,7 +255,7 @@ private func compose(_ ctx: CGContext, left: CGImage, right: CGImage, segment: S
     caption(ctx, segment.title, segment.detail, y: segment.frameGeneration ? 290 : 120)
     if segment.zoom != nil {
         text(ctx, "Enlarged \(String(format: "%.1f", 1 / segment.zoom!.width))× from the 4K picture", size: 40, weight: .regular,
-             color: CGColor(gray: 1, alpha: 0.7), x: Double(outWidth) - 120, y: 120, alignRight: true)
+             color: CGColor(gray: 1, alpha: 0.7), x: Double(outWidth) - 120, y: segment.frameGeneration ? 290 : 120, alignRight: true)
     }
 
     // A fade through black at the segment's ends.
@@ -221,9 +266,9 @@ private func compose(_ ctx: CGContext, left: CGImage, right: CGImage, segment: S
     }
 }
 
-/// The frame strip of frame generation: real frames (white) on both sides, the generated ones (ice) on the right,
-/// scrolling at a constant speed.
-private func ticks(_ ctx: CGContext, t: Double, line: Double) {
+/// The frame strip of frame generation: real frames (white) on both sides, the generated ones (ice) on the right
+/// (and on the left too when it makes them), scrolling at a constant speed.
+private func ticks(_ ctx: CGContext, t: Double, line: Double, generatedLeft: Bool) {
     let pixelsPerSecond = 2400.0, y = 90.0, height = 90.0
     let realSpacing = pixelsPerSecond / 30, step = pixelsPerSecond / 120
     let shift = (t * pixelsPerSecond).truncatingRemainder(dividingBy: realSpacing)
@@ -235,7 +280,7 @@ private func ticks(_ ctx: CGContext, t: Double, line: Double) {
     while x < Double(outWidth) + realSpacing {
         let real = index % 4 == 0
         let onLeft = x < lineAtStrip
-        if real || !onLeft {
+        if real || !onLeft || generatedLeft {
             ctx.setFillColor(real ? CGColor(gray: 1, alpha: 0.95) : ice)
             ctx.fill(CGRect(x: x - 4, y: y + (real ? 0 : 12), width: 8, height: real ? height : height - 24))
         }
