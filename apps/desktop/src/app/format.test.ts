@@ -113,6 +113,7 @@ describe("renderParams", () => {
       colorRange: "full",
       chroma: "bilinear",
       accurateColor: false,
+      latencyProfile: "smoothest",
     } as const
     expect(renderParams({ ...settings, fps: 30, bitrate: 50000 })).toEqual({
       upscaler: "bilinear",
@@ -126,6 +127,7 @@ describe("renderParams", () => {
       colorRange: "full",
       chroma: "bilinear",
       accurateColor: false,
+      latencyProfile: "smoothest",
     })
   })
 
@@ -135,6 +137,8 @@ describe("renderParams", () => {
       upscaler: "bilinear", sharpness: 0, deblock: 0, deband: 0, mlUpscale: false, frameInterpolation: false, compare: false,
       accurateColor: true,
     })
+    // The latency profile isn't a processing step: the Original view keeps it.
+    expect(renderParams({ ...tuned, latencyProfile: "lowest", view: "original" }).latencyProfile).toBe("lowest")
     expect(renderParams({ ...tuned, view: "enhanced" })).toMatchObject({ sharpness: 0.8, compare: false })
     expect(pipelineStages({ ...tuned, view: "original" }, { metalfx: true, ml: true, interpolation: true }).some((s) => s.active && s.id !== "color")).toBe(false)
   })

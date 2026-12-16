@@ -3,7 +3,10 @@
 Roadmap and gap list for **PlayFX** — a macOS PS5 (and PS4) Remote Play client.
 Status legend: ✅ done · 🔶 partial · ❌ not started.
 
-Last updated 2026-11-25, after **PR #7 merged into main** and `docs/PROVENANCE.md` removed (the owner's request).
+Last updated 2026-12-16, after **the latency profile** (from PushFPS, second pass): Lowest delay / Balanced / Smoothest
+for the pacing's delay, and frames that skip the refresh wait with Lowest delay in full screen without interpolation
+(StreamCore 535 tests, 92.1% lines / 89.8% functions; 90.7% / 88.7% in VM mode; TS 430, 97.9% lines; Rust 91.4% lines).
+Before that, 2026-11-25, **PR #7 merged into main** and `docs/PROVENANCE.md` removed (the owner's request).
 Before that, **parallel STUN hardened** (no STUN worker acts after the call returns; CI's one
 SIGBUS there not reproduced locally; PlayFXProtocol 896 tests). Before that, **the input lane (PR #6) merged into this branch**: pad readings reach the console off the
 main thread, read by a loop of their own (`streamcore.input`, user-interactive) paced by `InputPacer` (500 Hz while
@@ -1631,6 +1634,37 @@ requests and a bug report.
 - Left for evidence: a HUD lock that remembers over several frames (if generated frames flicker on HUDs),
   and the console's real frame number from chiaki (if pacing looks off after packet loss).
 
+### From PushFPS and Veyra, second pass (2026-12-16)
+
+Their commits from 2026-11-20 to 2026-12-13, for more shown and generated frames, less delay and a steadier stream.
+Both are GPL-3.0: ideas only, no code copied, and nothing from their chiaki-based protocol code (protocol facts go
+through the clean-room spec). Chosen with the owner: the latency profile, a reason for a black picture, Predict, RIFE,
+and the network console round.
+
+- ✅ **Latency profile** (2026-12-16, unit tests only): Settings → Picture → Latency, *Lowest delay* / *Balanced*
+  (default, today's values) / *Smoothest*, live (no reconnect), saved in profiles ("lowest delay" / "smoothest" in
+  their summary). `LatencyProfile` sets `DelayPlanner`'s lateness percentile, margin and fall rate (p75/1 ms/0.5 ms a
+  frame; p90/2 ms/0.25 ms; p97/4 ms/0.1 ms). With *Lowest delay*, in full screen, with no in-between images being made,
+  the layer doesn't wait for the refresh (`displaySyncEnabled = false`; can tear without variable refresh, the hint
+  says so). PushFPS's two pacing fixes (a hitch, and a pause, holding the delay up) were checked here in unit tests
+  and needed no change: one late frame in 120 is outside every percentile, and a pause starts the clock over. Kept on
+  purpose: frames bunched behind a short repeating stall lift the delay (that covers AirDrop's stall). Verified by unit
+  tests: Swift (the table, each profile's delay on the same lateness, a switch easing, the hitch, the pause through
+  `StreamClock`, a repeating stall covered, the sync truth table and a real `CAMetalLayer` following it, the params'
+  decode default and an unknown value refused), TS (renderParams, the Original view keeping it, the summary, saved
+  settings and profiles with and without it, an unknown value defaulting, the control sending each choice with no
+  reconnect). **Left, on the console:** `POST /latency-test` and `delayMs` per profile, and tearing or not in full
+  screen on the built-in and the 75 Hz screens.
+- ❌ **Say why there's no picture**: the PS5 sends a message when it shows something it doesn't stream (a video app,
+  a protected screen); ours logs an unknown type and stays black. Spec addition (clean room), then a HUD line.
+- ❌ **Predict**: show the newest real frame at once and forecast after it (`VTOpticalFlow` + a Metal warp). Spike in
+  `psrp interpolate --predict` first; build only if a rung costs ≤ 8 ms and its worst tile isn't worse than holding.
+- ❌ **RIFE on the Neural Engine** (MIT; check the weights' licence): Core ML engine behind `MiddleFrameMaker`,
+  benchmarked against VideoToolbox and MetalFX first; adopted only where it wins (SDR worst tile, or HDR motion).
+- Left out: Crosshair Hold, Live HUD Lock and SubtitleHold (picture quality, still left for evidence);
+  Optimise-for-my-PC (Windows method matrix); the adaptive multiplier (we already fill to the screen's rate); the
+  59.94 Hz slip pacing (Windows fixed-refresh presentation; our clock slides); their chiaki, WASAPI and D3D fixes.
+
 ## 4. Suggested order of work
 
 0. ~~Picture quality & full stream configuration, Q1 → Q7~~ (done). *(P1, requested)*
@@ -1706,6 +1740,11 @@ requests and a bug report.
    ~~Cancel ending at once, and its own message for a PS5 that never answers~~ (done 2026-11-20, fork and
    unit tests); on the console: a Cancel mid-pairing ends at once, and a PS5 signed in to another PSN account
    gets "didn't answer pairing through PSN" or "didn't accept" (which one isn't known yet). *(P0)*
+10b. **From PushFPS and Veyra, second pass** (2026-12-16, see §2): ~~the latency profile~~ (built, unit tests
+   only); next, a reason for a black picture (spec, then the HUD), the Predict spike, the RIFE benchmark; then one
+   console round on the LAN with the camera spin: §4 7c's reorder wait and a stream with Steady Wi-Fi off and on
+   (`/status` every 2 s), the latency profiles with `POST /latency-test`, a video app on the PS5, and Predict if built.
+   *(P1)*
 11. **Our own Remote Play protocol** (branch `deblanco/rewrite-ps-remote-core`, see P4): ~~the facts-only spec for
    discovery, wake, registration, session init and ctrl~~ (done 2026-11-23); ~~the Swift discovery, wake and
    registration from the spec~~ (done 2026-11-23); ~~one hardware round: discover, wake and pair the PS5~~ (done 2026-11-23,

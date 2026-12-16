@@ -49,6 +49,12 @@ const viewHints: Readonly<Record<Settings["view"], string>> = {
   enhanced: "The stream with the steps below.",
 }
 
+const latencyHints: Readonly<Record<Settings["latencyProfile"], string>> = {
+  lowest: "Keeps the least room for late frames, so one shows a refresh late now and then. In full screen without frame interpolation, frames don’t wait for the screen’s refresh: the picture can tear on a screen without variable refresh.",
+  balanced: "Keeps enough room for nine late frames in ten.",
+  smoothest: "Keeps room for almost every late frame, for a few milliseconds more delay.",
+}
+
 export type SettingsTab = "picture" | "stream" | "misc" | "diagnostics"
 
 const tabHints: Readonly<Record<SettingsTab, string>> = {
@@ -115,6 +121,7 @@ const pictureKeys = [
   "deband",
   "mlUpscale",
   "frameInterpolation",
+  "latencyProfile",
   "view",
   "colorMatrix",
   "colorRange",
@@ -348,6 +355,19 @@ const PicturePanel = ({ settings, capabilities, upscaleIdle, interpolationReason
         disabled={!capabilities.interpolation}
         onCheckedChange={(on) => { set("frameInterpolation", on) }}
       />
+      <div className="flex flex-col gap-1.5">
+        <Segmented
+          label="Latency"
+          value={settings.latencyProfile}
+          options={[
+            { value: "lowest", label: "Lowest delay" },
+            { value: "balanced", label: "Balanced" },
+            { value: "smoothest", label: "Smoothest" },
+          ]}
+          onChange={(profile) => { set("latencyProfile", profile) }}
+        />
+        <p className="text-xs text-muted-foreground">{latencyHints[settings.latencyProfile]}</p>
+      </div>
       <Section stage={stages[0]} step={1} hint="Smooths compression artifacts before upscaling.">
         <StrengthSlider label="Blockiness" value={settings.deblock} onChange={(v) => { set("deblock", v) }} />
         <StrengthSlider label="Banding" value={settings.deband} onChange={(v) => { set("deband", v) }} />

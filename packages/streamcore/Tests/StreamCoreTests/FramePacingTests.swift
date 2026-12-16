@@ -1,4 +1,6 @@
 import CoreVideo
+import Foundation
+import QuartzCore
 import Testing
 @testable import StreamCore
 
@@ -192,6 +194,129 @@ func tick(_ clock: inout StreamClock, _ index: UInt64, _ arrival: Double) throws
         let down = planner.update(interval: 1.0 / 30, interpolating: false)
         #expect(delay - down <= 0.00025 + 1e-9)
         #expect(DelayPlanner.percentile([], 0.9) == 0)
+    }
+}
+
+@Suite struct LatencyProfileTests {
+    /// A planner settled on frames 1 ms late, seven in eight, and `late` the eighth.
+    func settled(_ profile: LatencyProfile, late: Double = 0.006) -> DelayPlanner {
+        var planner = DelayPlanner()
+        planner.profile = profile
+        for i in 0..<120 { planner.observe(lateness: i % 8 == 0 ? late : 0.001) }
+        for _ in 0..<200 { _ = planner.update(interval: 1.0 / 60, interpolating: false) }
+        return planner
+    }
+
+    @Test func balancedKeepsTodaysValues() {
+        #expect(DelayPlanner().profile == .balanced)
+        let b = LatencyProfile.balanced
+        #expect(b.percentile == 0.9 && b.margin == 0.002 && b.fall == 0.00025)
+        #expect(LatencyProfile.lowest.percentile < b.percentile && LatencyProfile.smoothest.percentile > b.percentile)
+        #expect(LatencyProfile.lowest.margin < b.margin && LatencyProfile.smoothest.margin > b.margin)
+        #expect(LatencyProfile.lowest.fall > b.fall && LatencyProfile.smoothest.fall < b.fall)
+    }
+
+    @Test func eachProfileCoversItsShareOfLateFrames() {
+        // One frame in eight 6 ms late: balanced (p90) and smoothest (p97) cover it, lowest (p75) doesn't.
+        #expect(abs(settled(.balanced).delay - 0.008) < 1e-9)
+        #expect(abs(settled(.smoothest).delay - 0.010) < 1e-9)
+        #expect(abs(settled(.lowest).delay - 0.002) < 1e-9)
+    }
+
+    @Test func aSwitchedProfileEasesTowardsItsDelay() {
+        var planner = settled(.smoothest)
+        planner.profile = .lowest
+        let first = planner.update(interval: 1.0 / 60, interpolating: false)
+        #expect(abs((0.010 - first) - LatencyProfile.lowest.fall) < 1e-9) // no step
+        var delay = first
+        for _ in 0..<40 { delay = planner.update(interval: 1.0 / 60, interpolating: false) }
+        #expect(abs(delay - 0.002) < 1e-9) // 8 ms at 0.5 ms a frame: there in 16 frames
+    }
+
+    /// PushFPS fixed a game hitch (one pair 50 ms apart) holding its delay high for a second: here one late frame
+    /// among 120 isn't in the percentile, so the delay doesn't move at all.
+    @Test func oneHitchDoesNotRaiseTheDelay() {
+        for profile in LatencyProfile.allCases where profile != .smoothest {
+            var planner = settled(profile, late: 0.001)
+            let before = planner.delay
+            planner.observe(lateness: 0.050)
+            for _ in 0..<119 {
+                planner.observe(lateness: 0.001)
+                #expect(abs(planner.update(interval: 1.0 / 60, interpolating: false) - before) < 1e-9, "\(profile)")
+            }
+        }
+        // Smoothest covers 97 % of frames: one in 120 is still left out.
+        var planner = settled(.smoothest, late: 0.001)
+        let before = planner.delay
+        planner.observe(lateness: 0.050)
+        #expect(abs(planner.update(interval: 1.0 / 60, interpolating: false) - before) < 1e-9)
+    }
+
+    /// PushFPS fixed a pause (a menu) adding ~40 ms for over a second. A menu here is repeats on time, which change
+    /// nothing; a stream that stops for 2 s starts the clock over on its next frame, so the frames after it are on time
+    /// and the delay stays where it was.
+    @Test func aPauseThenFramesOnTimeLeavesTheDelayWhereItWas() throws {
+        var clock = StreamClock(fps: 60)
+        var planner = DelayPlanner()
+        func frame(_ index: UInt64, _ arrival: Double) throws -> Double {
+            let reading = try tick(&clock, index, arrival)
+            planner.observe(lateness: arrival - reading.time)
+            return planner.update(interval: 1.0 / 60, interpolating: false)
+        }
+        for i in 0..<240 { _ = try frame(UInt64(i), Double(i) / 60 + (i % 8 == 0 ? 0.006 : 0.001)) }
+        let before = planner.delay
+        // 2 s without frames; the console's frame index went on meanwhile.
+        for i in 360..<420 {
+            let delay = try frame(UInt64(i), 2 + Double(i - 120) / 60 + 0.001)
+            #expect(delay - before <= 0.001, "frame \(i): \(delay) vs \(before)") // it may come down, never up
+        }
+    }
+
+    /// Known and kept: frames bunched behind a short stall (under the clock's restart gap) are late in turn, and when
+    /// they're a tenth of the window they lift the delay for about two seconds. That covers a stall that repeats
+    /// (AirDrop's radio stalled the Wi-Fi ~100 ms every half second), which is what the balanced delay is for.
+    @Test func aRepeatingStallIsCovered() {
+        var planner = DelayPlanner()
+        for i in 0..<180 {
+            let k = i % 30
+            planner.observe(lateness: k < 6 ? 0.100 - Double(k) / 60 : 0.001) // a 100 ms stall, then catching up
+            _ = planner.update(interval: 1.0 / 60, interpolating: false)
+        }
+        #expect(planner.jitter > 0.03)
+    }
+
+    @Test func onlyTheLowestDelayInFullScreenWithoutInterpolationSkipsTheRefreshWait() {
+        for profile in LatencyProfile.allCases {
+            for interpolating in [false, true] {
+                for fullScreen in [false, true] {
+                    let sync = LatencyProfile.displaySync(profile: profile, interpolating: interpolating, fullScreen: fullScreen)
+                    #expect(sync == !(profile == .lowest && fullScreen && !interpolating))
+                }
+            }
+        }
+    }
+
+    @Test func theLayerFollowsTheProfile() {
+        let layer = CAMetalLayer()
+        #expect(layer.displaySyncEnabled)
+        StreamRenderer.applyDisplaySync(layer, profile: .lowest, interpolating: false, fullScreen: true)
+        #expect(!layer.displaySyncEnabled)
+        StreamRenderer.applyDisplaySync(layer, profile: .lowest, interpolating: true, fullScreen: true)
+        #expect(layer.displaySyncEnabled)
+        StreamRenderer.applyDisplaySync(layer, profile: .lowest, interpolating: false, fullScreen: true)
+        StreamRenderer.applyDisplaySync(layer, profile: .lowest, interpolating: false, fullScreen: false)
+        #expect(layer.displaySyncEnabled)
+        StreamRenderer.applyDisplaySync(layer, profile: .lowest, interpolating: false, fullScreen: true)
+        StreamRenderer.applyDisplaySync(layer, profile: .balanced, interpolating: false, fullScreen: true)
+        #expect(layer.displaySyncEnabled)
+    }
+
+    @Test func theParamsCarryTheProfile() throws {
+        func decode(_ json: String) throws -> RenderParams { try JSONDecoder().decode(RenderParams.self, from: Data(json.utf8)) }
+        #expect(try decode("{}").latencyProfile == .balanced)
+        #expect(try decode(#"{"latencyProfile":"lowest"}"#).latencyProfile == .lowest)
+        #expect(try decode(#"{"latencyProfile":"smoothest"}"#).latencyProfile == .smoothest)
+        #expect(throws: (any Error).self) { try decode(#"{"latencyProfile":"fastest"}"#) }
     }
 }
 

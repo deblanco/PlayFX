@@ -148,5 +148,7 @@ describe("profiles", () => {
     expect(summary({ touchpadTouches: false, frameInterpolation: false })).toBe(
       "1080p60 · MetalFX · sharpness 0.3 · ML upscaling · touchpad click only",
     )
+    expect(summary({ mlUpscale: false, latencyProfile: "lowest" })).toBe("1080p60 · MetalFX · sharpness 0.3 · Frame interpolation · lowest delay")
+    expect(summary({ mlUpscale: false, latencyProfile: "smoothest" })).toBe("1080p60 · MetalFX · sharpness 0.3 · Frame interpolation · smoothest")
   })
 })

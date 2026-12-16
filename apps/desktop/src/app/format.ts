@@ -134,6 +134,7 @@ export const renderParams = (settings: Settings): RenderParams => {
     colorRange: picture.colorRange,
     chroma: picture.chroma,
     accurateColor: picture.accurateColor,
+    latencyProfile: settings.latencyProfile,
   }
 }
 

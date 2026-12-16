@@ -131,14 +131,56 @@ struct FrameTimeline<Image> {
 /// jitter; with it, also the part of an interval before the earliest in-between image (`lead`: half for one
 /// image per pair, three quarters for quarters) and the time the images take, so they're ready by their
 /// moment. Changes are eased (at most 1 ms per frame up, 0.25 ms down) so motion never steps.
+/// How much room the pacing keeps for frames that arrive late: balanced (the default), the lowest delay (a late frame
+/// shows a refresh late now and then), or the smoothest (a little more delay, almost never a late frame). With
+/// interpolation off, in full screen, the lowest delay also shows frames without waiting for the screen's refresh.
+public enum LatencyProfile: String, Codable, Sendable, CaseIterable {
+    case balanced, lowest, smoothest
+
+    /// The share of recent frames the delay covers (lateness percentile).
+    var percentile: Double {
+        switch self {
+        case .balanced: 0.9
+        case .lowest: 0.75
+        case .smoothest: 0.97
+        }
+    }
+
+    /// Kept beyond the measured needs (seconds).
+    var margin: Double {
+        switch self {
+        case .balanced: 0.002
+        case .lowest: 0.001
+        case .smoothest: 0.004
+        }
+    }
+
+    /// How fast the delay comes down when less is needed (seconds per stream frame).
+    var fall: Double {
+        switch self {
+        case .balanced: 0.00025
+        case .lowest: 0.0005
+        case .smoothest: 0.0001
+        }
+    }
+
+    /// Whether frames wait for the screen's refresh: not with the lowest delay in full screen without interpolation,
+    /// where a frame is shown the moment it's drawn (the picture can tear on a screen without variable refresh).
+    static func displaySync(profile: LatencyProfile, interpolating: Bool, fullScreen: Bool) -> Bool {
+        !(profile == .lowest && fullScreen && !interpolating)
+    }
+}
+
 struct DelayPlanner {
     /// Lateness of recent frames behind the clock (arrival − time), newest last.
     private var lateness: [Double] = []
     /// Recent time to make an in-between image.
     private var costs: [Double] = []
     private(set) var delay = 0.0
+    /// How much room to keep (`LatencyProfile`); a change takes effect gradually, like any other.
+    var profile = LatencyProfile.balanced
     /// Kept beyond the measured needs (seconds).
-    let margin = 0.002
+    var margin: Double { profile.margin }
 
     mutating func observe(lateness value: Double) {
         lateness.append(max(0, value))
@@ -150,8 +192,8 @@ struct DelayPlanner {
         if costs.count > 60 { costs.removeFirst(costs.count - 60) }
     }
 
-    /// The 90th percentile of recent lateness behind the clock (0 before any).
-    var jitter: Double { Self.percentile(lateness, 0.9) }
+    /// The profile's percentile of recent lateness behind the clock (0 before any): the 90th when balanced.
+    var jitter: Double { Self.percentile(lateness, profile.percentile) }
 
     /// The 90th percentile of recent generation cost (0 before any).
     var generationCost: Double { Self.percentile(costs, 0.9) }
@@ -161,7 +203,7 @@ struct DelayPlanner {
     mutating func update(interval: Double, interpolating: Bool, lead: Double = 0.5) -> Double {
         var wanted = jitter + margin
         if interpolating { wanted += interval * lead + generationCost }
-        let step = wanted > delay ? min(wanted - delay, 0.001) : max(wanted - delay, -0.00025)
+        let step = wanted > delay ? min(wanted - delay, 0.001) : max(wanted - delay, -profile.fall)
         delay = max(0, delay + step)
         return delay
     }

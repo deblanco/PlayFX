@@ -233,6 +233,25 @@ describe("PreferencesLive (memory)", () => {
         expect(yield* prefs.settings).toEqual(defaultSettings)
       }).pipe(Effect.provide(withMemory({ "psrp.settings": JSON.stringify({ ...defaultSettings, fps: 144 }) }))),
     )
+
+    it.effect("keeps a saved latency profile, and defaults an unknown one", () =>
+      Effect.gen(function* () {
+        const prefs = yield* Preferences
+        expect((yield* prefs.settings).latencyProfile).toBe("smoothest")
+        const [profile] = yield* prefs.profiles
+        expect(profile?.settings.latencyProfile).toBe("smoothest")
+      }).pipe(Effect.provide(withMemory({
+        "psrp.settings": JSON.stringify({ ...defaultSettings, latencyProfile: "smoothest" }),
+        "psrp.profiles": JSON.stringify([{ name: "Calm", settings: { ...defaultSettings, latencyProfile: "smoothest" } }]),
+      }))),
+    )
+
+    it.effect("defaults when the stored latency profile is unknown", () =>
+      Effect.gen(function* () {
+        const prefs = yield* Preferences
+        expect(yield* prefs.settings).toEqual(defaultSettings)
+      }).pipe(Effect.provide(withMemory({ "psrp.settings": JSON.stringify({ ...defaultSettings, latencyProfile: "fastest" }) }))),
+    )
   })
 })
 

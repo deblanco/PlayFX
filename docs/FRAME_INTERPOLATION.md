@@ -168,6 +168,16 @@ port's `/status` does).
 With quarters (below) the earliest image is a quarter of the way along, so the delay covers three quarters
 of the game's interval instead of half (`DelayPlanner.update(lead:)`).
 
+**Latency profile** (Settings → Picture → Latency, `RenderParams.latencyProfile`, from PushFPS's idea): the figures
+above are **Balanced**. **Lowest delay** covers the 75th percentile with a 1 ms margin and comes down at 0.5 ms a
+frame; **Smoothest** the 97th, 4 ms, 0.1 ms a frame (`LatencyProfile`). A switch eases like any other change. With
+Lowest delay, in full screen and with no in-between images being made, the layer stops waiting for the screen's
+refresh (`CAMetalLayer.displaySyncEnabled = false`, `StreamRenderer.applyDisplaySync`); the picture can tear on a
+screen without variable refresh. PushFPS's two pacing fixes were checked against this planner in unit tests and
+needed nothing here: one late frame in 120 is outside every percentile, and a stream that stops starts the clock
+over, so the frames after it are on time. Frames bunched behind a short stall (under the restart gap) do lift the
+delay for about two seconds when they're a tenth of the window: that is what covers AirDrop's repeating stall.
+
 ### When interpolation runs
 
 It runs when the setting is on, the Mac supports it, and the screen refreshes at least 1.2× as often as the

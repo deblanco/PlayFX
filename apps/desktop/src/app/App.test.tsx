@@ -1156,6 +1156,21 @@ describe("streaming", () => {
     expect(core.service.setRenderParams).toHaveBeenLastCalledWith(picture({ frameInterpolation: true }))
   })
 
+  it("sends the latency choice to the renderer at once, with what each one means", async () => {
+    const core = fakeCore()
+    await startStreaming(core)
+    expect(core.service.setRenderParams).toHaveBeenLastCalledWith(picture({ latencyProfile: "balanced" }))
+    const sheet = await openSettings("Picture")
+    const latency = within(sheet.getByRole("radiogroup", { name: "Latency" }))
+    expect(sheet.getByText("Keeps enough room for nine late frames in ten.")).toBeInTheDocument()
+    await userEvent.click(latency.getByRole("radio", { name: "Lowest delay" }))
+    expect(core.service.setRenderParams).toHaveBeenLastCalledWith(picture({ latencyProfile: "lowest" }))
+    expect(sheet.getByText(/the picture can tear on a screen without variable refresh/)).toBeInTheDocument()
+    await userEvent.click(latency.getByRole("radio", { name: "Smoothest" }))
+    expect(core.service.setRenderParams).toHaveBeenLastCalledWith(picture({ latencyProfile: "smoothest" }))
+    expect(core.service.startStream).toHaveBeenCalledTimes(1) // live: no reconnect
+  })
+
   it("says on the Frame interpolation switch why an HDR stream, or an SDR game with HDR on, gets no images", async () => {
     const core = fakeCore()
     const pacing: PacingStats = {

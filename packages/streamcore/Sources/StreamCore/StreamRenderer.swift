@@ -51,6 +51,8 @@ public struct RenderParams: Codable, Equatable, Sendable {
     /// Tag the output as sRGB so macOS converts it to the display's gamut (off = unmanaged, more
     /// saturated on wide-gamut displays).
     public var accurateColor = true
+    /// How much room the pacing keeps for late frames, and (lowest) whether frames skip the wait for a refresh.
+    public var latencyProfile = LatencyProfile.balanced
 
     public init() {}
 
@@ -71,6 +73,7 @@ public struct RenderParams: Codable, Equatable, Sendable {
         accurateColor = try c.decodeIfPresent(Bool.self, forKey: .accurateColor) ?? d.accurateColor
         mlUpscale = try c.decodeIfPresent(Bool.self, forKey: .mlUpscale) ?? d.mlUpscale
         frameInterpolation = try c.decodeIfPresent(Bool.self, forKey: .frameInterpolation) ?? d.frameInterpolation
+        latencyProfile = try c.decodeIfPresent(LatencyProfile.self, forKey: .latencyProfile) ?? d.latencyProfile
     }
 }
 
@@ -84,6 +87,7 @@ public final class StreamRenderer: NSObject, MTKViewDelegate {
         didSet {
             applyColorSpace()
             upscaleTarget.withLock { $0.enabled = params.mlUpscale }
+            pacing.withLock { $0.planner.profile = params.latencyProfile }
         }
     }
     /// Upscaler actually used for the last frame (MetalFX is skipped when not upscaling).
@@ -116,7 +120,8 @@ public final class StreamRenderer: NSObject, MTKViewDelegate {
         get { pacing.withLock { $0.clock.fps } }
         set {
             upscaleGeneration.withLock { $0 += 1 }
-            pacing.withLock { $0 = Pacing(fps: newValue) }
+            let profile = params.latencyProfile
+            pacing.withLock { $0 = Pacing(fps: newValue); $0.planner.profile = profile }
             lane?.resetCounts()
             lane?.releaseHDREngines()
             upscaleLane?.reset()
@@ -639,6 +644,14 @@ public final class StreamRenderer: NSObject, MTKViewDelegate {
     /// rate; a test forces it so a repeated picture can be checked without a 120 Hz display.
     func setFrameInterpolationActive(_ on: Bool) { interpolating.withLock { $0 = on } }
 
+    #if os(macOS)
+    /// Whether the layer waits for the screen's refresh (`LatencyProfile.displaySync`); set only when it changes.
+    static func applyDisplaySync(_ layer: CAMetalLayer, profile: LatencyProfile, interpolating: Bool, fullScreen: Bool) {
+        let sync = LatencyProfile.displaySync(profile: profile, interpolating: interpolating, fullScreen: fullScreen)
+        if layer.displaySyncEnabled != sync { layer.displaySyncEnabled = sync }
+    }
+    #endif
+
     /// The screen area frames are upscaled for, which each draw sets; set it ahead for an offscreen render.
     public func setUpscaleTarget(drawableSize: CGSize) { upscaleTarget.withLock { $0.drawable = drawableSize } }
 
@@ -648,7 +661,13 @@ public final class StreamRenderer: NSObject, MTKViewDelegate {
 
     public func draw(in view: MTKView) {
         // Switch SDR ↔ HDR before taking the drawable, whose format follows the mode.
-        if let layer = view.layer as? CAMetalLayer, layer.maximumDrawableCount != 2 { layer.maximumDrawableCount = 2 }
+        if let layer = view.layer as? CAMetalLayer {
+            if layer.maximumDrawableCount != 2 { layer.maximumDrawableCount = 2 }
+            #if os(macOS)
+            Self.applyDisplaySync(layer, profile: params.latencyProfile, interpolating: interpolating.withLock { $0 },
+                                  fullScreen: view.window?.styleMask.contains(.fullScreen) ?? false)
+            #endif
+        }
         let pending = pacing.withLock { $0.timeline.entries.last?.image }
         if let pending { setHDR(FrameColor.isHDR(pending)) } else if showsTestPattern { setHDR(false) }
         guard let drawable = view.currentDrawable,

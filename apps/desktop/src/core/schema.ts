@@ -70,6 +70,9 @@ export const ChromaFilter = Schema.Literals(["bicubic", "bilinear"])
 /** What the video shows: the stream as it arrives, both halves side by side, or the picture settings. */
 export const PictureView = Schema.Literals(["original", "split", "enhanced"])
 export const ConnectionRoute = Schema.Literals(["auto", "local", "internet"])
+/** How much room the pacing keeps for late frames: balanced, the lowest delay (in full screen without frame
+ * interpolation, frames also skip the wait for the screen's refresh), or the smoothest. */
+export const LatencyProfile = Schema.Literals(["balanced", "lowest", "smoothest"])
 
 /** Picture settings, applied to every frame without reconnecting (StreamCore's RenderParams). */
 export const RenderParams = Schema.Struct({
@@ -91,6 +94,7 @@ export const RenderParams = Schema.Struct({
   chroma: ChromaFilter,
   /** Color-manage the output as sRGB; off shows the display's native, more saturated colors. */
   accurateColor: Schema.Boolean,
+  latencyProfile: LatencyProfile,
 })
 export type RenderParams = typeof RenderParams.Type
 
@@ -107,6 +111,7 @@ export const Settings = Schema.Struct({
   deband: since(Strength, 0),
   mlUpscale: since(Schema.Boolean, true),
   frameInterpolation: since(Schema.Boolean, false),
+  latencyProfile: since(LatencyProfile, "balanced"),
   view: since(PictureView, "enhanced"),
   colorMatrix: since(ColorMatrix, "auto"),
   colorRange: since(ColorRange, "auto"),
@@ -146,6 +151,7 @@ export const ProfileSettings = Schema.Struct({
   deband: Settings.fields.deband,
   mlUpscale: Settings.fields.mlUpscale,
   frameInterpolation: Settings.fields.frameInterpolation,
+  latencyProfile: Settings.fields.latencyProfile,
   colorMatrix: Settings.fields.colorMatrix,
   colorRange: Settings.fields.colorRange,
   chroma: Settings.fields.chroma,
@@ -176,6 +182,7 @@ export const defaultSettings: Settings = {
   deband: 0,
   mlUpscale: true,
   frameInterpolation: true,
+  latencyProfile: "balanced",
   view: "enhanced",
   colorMatrix: "auto",
   colorRange: "auto",
