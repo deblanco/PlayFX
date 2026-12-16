@@ -1657,8 +1657,13 @@ and the network console round.
   screen on the built-in and the 75 Hz screens.
 - ❌ **Say why there's no picture**: the PS5 sends a message when it shows something it doesn't stream (a video app,
   a protected screen); ours logs an unknown type and stays black. Spec addition (clean room), then a HUD line.
-- ❌ **Predict**: show the newest real frame at once and forecast after it (`VTOpticalFlow` + a Metal warp). Spike in
-  `psrp interpolate --predict` first; build only if a rung costs ≤ 8 ms and its worst tile isn't worse than holding.
+- ✅ **Predict, spiked: not built** (2026-12-16, `psrp predict`, offline on the M2 Pro, see FRAME_INTERPOLATION.md
+  "Predict"): show the newest picture at once and forecast after it (`VTOpticalFlow` + a Metal warp). **Cost fails**
+  the ≤ 8 ms gate: the flow alone is 8–16 ms offline at every field that works (floor ~6 ms; ~2× that live, past a 30
+  fps game's 17 ms, and it would share the Neural Engine with ML upscaling). **Quality is mixed**: far ahead of holding
+  the frame on steady pans (41–49 vs 19–24 dB mean), level on the GTA VI clip's worst tile, but a fast pan's turn-back
+  overshoots (worst tile 8.3 vs 9.6 dB) and still scenes lose 4–6 dB mean to flow noise. Revisit with a cheaper
+  motion source (RIFE's flow, if RIFE is adopted).
 - ❌ **RIFE on the Neural Engine** (MIT; check the weights' licence): Core ML engine behind `MiddleFrameMaker`,
   benchmarked against VideoToolbox and MetalFX first; adopted only where it wins (SDR worst tile, or HDR motion).
 - Left out: Crosshair Hold, Live HUD Lock and SubtitleHold (picture quality, still left for evidence);
@@ -1741,9 +1746,10 @@ and the network console round.
    unit tests); on the console: a Cancel mid-pairing ends at once, and a PS5 signed in to another PSN account
    gets "didn't answer pairing through PSN" or "didn't accept" (which one isn't known yet). *(P0)*
 10b. **From PushFPS and Veyra, second pass** (2026-12-16, see §2): ~~the latency profile~~ (built, unit tests
-   only); next, a reason for a black picture (spec, then the HUD), the Predict spike, the RIFE benchmark; then one
+   only); ~~the Predict spike~~ (done: not built, cost); next, a reason for a black picture (spec done, then the
+   HUD), the RIFE benchmark; then one
    console round on the LAN with the camera spin: §4 7c's reorder wait and a stream with Steady Wi-Fi off and on
-   (`/status` every 2 s), the latency profiles with `POST /latency-test`, a video app on the PS5, and Predict if built.
+   (`/status` every 2 s), the latency profiles with `POST /latency-test`, and a video app on the PS5.
    *(P1)*
 11. **Our own Remote Play protocol** (branch `deblanco/rewrite-ps-remote-core`, see P4): ~~the facts-only spec for
    discovery, wake, registration, session init and ctrl~~ (done 2026-11-23); ~~the Swift discovery, wake and

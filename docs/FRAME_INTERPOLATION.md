@@ -629,6 +629,51 @@ Where the time goes, per pair, on the live run:
 
 These times are while the display is also drawing; offline, 1280×720 takes about 7 ms.
 
+### Predict: forecast instead of wait (spike, 2026-12-16: not built)
+
+An idea from PushFPS: show the newest picture as soon as it arrives, and *forecast* the images after it by moving
+its pixels along the motion between the last two pictures, instead of waiting for the next picture to interpolate
+towards. That saves the half interval the delay keeps for interpolation (17 ms at 30 fps), and every pixel shown is
+a real one, moved. Our version used only native parts: VideoToolbox's optical flow (`VTOpticalFlow`, Neural
+Engine) from the previous picture to the newest, at a fraction of the frame, then one Metal compute pass that takes
+each pixel from where its content was half an interval earlier along the backward flow.
+
+`psrp predict` measures it as `--truth` does (every other frame held back as the answer, forecast from the two
+shown frames before it). It runs next to holding the newest frame (what the screen shows without images in
+between) and VideoToolbox's midpoint (which waits for the next frame). Offline on an M2 Pro, 80 forecasts each, on
+the 1080p30 GTA VI clip (NPCs moving, camera still) scaled to the size, and on synthetic pans over its first frame
+(a window moving DX,DY px a frame, turning back at the edges):
+
+| Size, flow field | Clip | Flow (wall) | Total | Forecast | Hold newest | VT midpoint |
+|---|---|---|---|---|---|---|
+| 1080p, 960×540 | GTA VI | 15.8 ms | 19.7 ms | 47.1 · 40.7 · 22.1 | 50.8 · 40.7 · 22.1 | 43.8 · 41.3 · 23.8 |
+| 1080p, 480×270 | GTA VI | 11.5 ms | 15.4 ms | 46.4 · 40.4 · 22.1 | 50.8 · 40.7 · 22.1 | 43.8 · 41.3 · 23.8 |
+| 720p, 320×180 | GTA VI | 8.2 ms | 10.9 ms | 45.1 · 40.3 · 22.1 | 51.3 · 41.1 · 22.1 | 38.3 · 37.8 · 23.5 |
+| 1080p, 240×135 | GTA VI | 8.4 ms | 11.9 ms | 33.4 · 32.9 · 15.7 | 50.8 · 40.7 · 22.1 | 43.8 · 41.3 · 23.8 |
+| 1080p, 960×540 | pan 8,3 | 12.4 ms | 15.6 ms | 48.7 · 24.6 · 12.6 | 23.8 · 23.1 · 11.3 | 41.1 · 28.4 · 15.9 |
+| 1080p, 960×540 | pan 24,6 | 12.4 ms | 15.6 ms | 41.4 · 16.3 · 8.3 | 18.9 · 18.1 · 9.6 | 39.4 · 19.2 · 11.4 |
+| 1080p, 480×270 | pan 24,6 | 8.4 ms | 11.7 ms | 40.5 · 16.3 · 8.3 | 18.9 · 18.1 · 9.6 | 39.4 · 19.2 · 11.4 |
+| 720p, 320×180 | pan 16,4 | 7.8 ms | 10.2 ms | 40.9 · 19.3 · 9.7 | 19.9 · 18.6 · 8.4 | 40.3 · 27.2 · 13.9 |
+
+PSNR in dB: mean · worst frame · worst 16×9 tile. The warp itself is 0.1–0.3 ms of GPU; "total" adds the scaling and
+conversions.
+
+**Verdict: not built.** The go/no-go was a forecast in at most 8 ms offline at some size (in the app these steps
+take about twice their offline time, and a 30 fps game leaves 17 ms), with a worst tile no worse than holding the
+frame.
+- **Cost fails.** The optical flow costs 8–16 ms offline at every field that works, with a floor near 6 ms even at
+  240×135. That is 16–30 ms live, past the forecast's deadline, and it would also take the Neural Engine from ML
+  upscaling.
+- **Quality is mixed.** On a steady pan the forecast is far ahead of holding (41–49 against 19–24 dB mean) and level
+  with or better than VideoToolbox's midpoint, which waits a frame. Where a fast pan turns back it overshoots, and its
+  worst frame and tile fall below holding (16.3 / 8.3 against 18.1 / 9.6 dB). On the mostly still clip, flow noise
+  moves still pixels: the mean falls 4–6 dB under holding, though the worst tile is level. The lane's still-area
+  blend would answer that loss.
+- Below a quarter-size field the flow breaks down (33 dB on the still clip).
+
+Worth trying again if a cheaper motion source turns up, for example RIFE's own flow if RIFE is adopted (below).
+Until then the bench stays as `psrp predict`.
+
 ## How to test it
 
 All of this runs without a console.
@@ -643,6 +688,9 @@ swift build -c release --product psrp      # release: the PSNR loop is slow in d
 # Quality against the real frames, per engine
 .build/release/psrp interpolate clip.mov --truth --frames 120 \
   --engine vt|metalfx-zero|metalfx-estimate|metalfx-flow [--flow-scale 0.5]
+
+# Predict (forecast) quality and cost against holding the frame and the VT midpoint
+.build/release/psrp predict clip.mov --frames 161 --size 1920x1080 [--pan 8,3] [--flow-scale 0.25]
 
 # Live pacing on a real display (Sidecar by default; --screen NAME for another)
 .build/release/psrp play clip.mov --interpolate --jitter 8 --seconds 10
