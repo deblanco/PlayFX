@@ -127,6 +127,8 @@ interface StreamViewProps {
   /** Set while the console's text keyboard is open, with the field's text. */
   readonly keyboard?: Option.Option<string>
   readonly onKeyboardDone?: () => void
+  /** The console shows something it won't stream (a video app, a protected screen). */
+  readonly withheld?: boolean
   /** Voice chat from the HUD. */
   readonly mic?: MicState
   readonly onMicToggle?: () => void
@@ -151,6 +153,7 @@ export const StreamView = ({
   loginPin,
   keyboard = Option.none(),
   onKeyboardDone = () => undefined,
+  withheld = false,
   mic = "off",
   onMicToggle = () => undefined,
   settings,
@@ -331,6 +334,7 @@ export const StreamView = ({
           <Mic className="size-3.5" /> Mic on
         </span>
       )}
+      {withheld && connected && reconnect.reconnecting === false && <WithheldNotice ps5={ps5} />}
       <TouchpadPointer enabled={connected && Option.isNone(loginPin) && !settingsOpen} />
       {(!connected || reconnect.reconnecting !== false) && Option.isNone(loginPin) && (
         <ConnectingOverlay
@@ -488,4 +492,21 @@ const RestModeDialog = ({ open, console, onOpenChange, onRest, onLeaveOn }: {
       </AlertDialogFooter>
     </AlertDialogContent>
   </AlertDialog>
+)
+
+/** Over the video while the console withholds its picture: says why there's nothing to see, and the way out. */
+const WithheldNotice = ({ ps5 }: { readonly ps5: boolean }) => (
+  <div className="pointer-events-none fixed inset-0 flex items-center justify-center p-6">
+    <section
+      role="status"
+      aria-labelledby="withheld-title"
+      data-no-fullscreen
+      className="w-full max-w-sm rounded-2xl border border-white/10 bg-glass p-6 text-white shadow-2xl backdrop-blur-xl"
+    >
+      <h2 id="withheld-title" className="text-lg font-medium text-balance">Nothing to show over Remote Play</h2>
+      <p className="mt-2 text-sm text-muted-foreground">
+        {`Your ${ps5 ? "PS5" : "PS4"} is showing something it doesn’t stream, such as a video app or a protected screen. Press the PS button to leave it, and the picture comes back.`}
+      </p>
+    </section>
+  </div>
 )

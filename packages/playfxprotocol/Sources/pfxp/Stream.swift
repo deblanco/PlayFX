@@ -334,6 +334,8 @@ func stream(_ args: [String], configFile: URL) async throws {
             say("\(stamp())  keyboard text changed #\(sequence) (\(text.utf8.count) bytes)")
         case .keyboardClosed:
             say("\(stamp())  keyboard closed by console")
+        case .pictureWithheld(let on):
+            say("\(stamp())  \(on ? "picture withheld: the console shows something it won't stream" : "picture shown again")")
         case .stats(let stats):
             summary.with { $0.lastStats = stats }
             let fresh = shownDiagnostics.with { shown -> (codec: UInt8?, pad: Int?) in

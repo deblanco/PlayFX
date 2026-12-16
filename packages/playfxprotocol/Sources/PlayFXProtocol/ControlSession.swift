@@ -35,10 +35,10 @@ public struct SessionID: Sendable, Equatable, CustomStringConvertible, CustomDeb
 
 /// A display notice from the console (ctrl.md section 6.7; the meaning is inferred).
 public enum DisplayNotice: Sendable, Equatable {
-    /// `0x0001`: set means the picture may become unavailable; cleared means it may be back.
+    /// `0x0001`: set announces content that can't be streamed; cleared means the picture is available again.
     case a(set: Bool)
-    /// `0x0016`: `clearsState` is true for a payload starting `01 FF`; otherwise, while notice A is set,
-    /// the console shows content that can't be streamed.
+    /// `0x0016`: `clearsState` is true for a payload starting `01 FF` (content can be shown); otherwise the
+    /// console is showing content that can't be streamed (ctrl.md §6.7).
     case b(payload: [UInt8], clearsState: Bool)
 }
 

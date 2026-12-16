@@ -166,6 +166,9 @@ extension PlayFXEngine {
         case .keyboardOpened(let text): toSink { $0.deliver(.keyboard(.open, text: text)) }
         case .keyboardTextChanged(_, let text): toSink { $0.deliver(.keyboard(.change, text: text)) }
         case .keyboardClosed: toSink { $0.deliver(.keyboard(.close, text: "")) }
+        case .pictureWithheld(let on):
+            Log.info(.session, on ? "The console withholds its picture: it shows something it won't stream" : "The console shows its picture again")
+            toSink { $0.deliver(.pictureWithheld(on)) }
         case .stats(let stats):
             locked { s in
                 s.stats.reorder = StreamEngineStats.Reorder(

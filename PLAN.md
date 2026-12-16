@@ -3,10 +3,13 @@
 Roadmap and gap list for **PlayFX** — a macOS PS5 (and PS4) Remote Play client.
 Status legend: ✅ done · 🔶 partial · ❌ not started.
 
-Last updated 2026-12-16, after **the latency profile** (from PushFPS, second pass): Lowest delay / Balanced / Smoothest
-for the pacing's delay, and frames that skip the refresh wait with Lowest delay in full screen without interpolation
-(StreamCore 535 tests, 92.1% lines / 89.8% functions; 90.7% / 88.7% in VM mode; TS 430, 97.9% lines; Rust 91.4% lines).
-Before that, 2026-11-25, **PR #7 merged into main** and `docs/PROVENANCE.md` removed (the owner's request).
+Last updated 2026-12-16, after **"Nothing to show over Remote Play"** (from PushFPS, second pass): the console's display
+notices and `RP-Prohibit` (spec'd clean-room in ctrl.md §6.7) reach the app as a withheld picture, with a notice over
+the video and no stall reconnect meanwhile (PlayFXProtocol 901 tests, 97.5% lines / 96.7% functions; StreamCore 536,
+92.1% / 89.9%; 90.7% / 88.7% in VM mode; TS 431, 97.9% lines; Rust 91.4% lines). Before that, the **Predict spike**
+(not built: VideoToolbox's optical flow costs too much), and **the latency profile**: Lowest delay / Balanced /
+Smoothest for the pacing's delay, and frames that skip the refresh wait with Lowest delay in full screen without
+interpolation. Before that, 2026-11-25, **PR #7 merged into main** and `docs/PROVENANCE.md` removed (the owner's request).
 Before that, **parallel STUN hardened** (no STUN worker acts after the call returns; CI's one
 SIGBUS there not reproduced locally; PlayFXProtocol 896 tests). Before that, **the input lane (PR #6) merged into this branch**: pad readings reach the console off the
 main thread, read by a loop of their own (`streamcore.input`, user-interactive) paced by `InputPacer` (500 Hz while
@@ -1655,8 +1658,21 @@ and the network console round.
   settings and profiles with and without it, an unknown value defaulting, the control sending each choice with no
   reconnect). **Left, on the console:** `POST /latency-test` and `delayMs` per profile, and tearing or not in full
   screen on the built-in and the 75 Hz screens.
-- ❌ **Say why there's no picture**: the PS5 sends a message when it shows something it doesn't stream (a video app,
-  a protected screen); ours logs an unknown type and stays black. Spec addition (clean room), then a HUD line.
+- ✅ **Say why there's no picture** (2026-12-16, unit and loopback tests only): when the console shows something it
+  won't stream (a video app, a protected screen) it says so on ctrl: display notices `0x0001` / `0x0016` and
+  `RP-Prohibit: 1` at connect. A spec writer added the facts to `docs/protocol/ctrl.md` §6.7 (with vector V-C11) from
+  chiaki-ng read-only; the code was written from the spec alone. PlayFXProtocol already decoded the notices (with the
+  length checks PushFPS's crash lacked) and dropped them; now `WithheldPicture` (our own, more forgiving rule: B "set"
+  starts it with or without A, B `01 ff` or A `00` ends it, whichever comes first, so it can't stick) emits
+  `StreamEvent.pictureWithheld` once per change, through StreamCore (`pictureWithheld` event, logged) to the app, which
+  shows "Nothing to show over Remote Play" over the video ("Press the PS button to leave it"), and holds off the
+  stall watch meanwhile: the console may send no video then, and reconnecting would only loop. The session stays up.
+  Verified by unit tests: the rule (V-C11, A `00` first, B without A, repeats, a lone B `01 ff`, RP-Prohibit), the
+  whole session over loopback with and without RP-Prohibit (one true, one false, no end), the engine to its sink, the
+  bridge payload, the TS schema, the log line, and the app (notice shown and gone, no reconnect in 20 s withheld,
+  the stall watch back once it's shown again). **Left, on the console:** open a video app on the PS5 (what the
+  stream carries meanwhile is open, ctrl.md §11 Q5); a "Go to home screen" button (`0x0014`) if the PS button isn't
+  enough.
 - ✅ **Predict, spiked: not built** (2026-12-16, `psrp predict`, offline on the M2 Pro, see FRAME_INTERPOLATION.md
   "Predict"): show the newest picture at once and forecast after it (`VTOpticalFlow` + a Metal warp). **Cost fails**
   the ≤ 8 ms gate: the flow alone is 8–16 ms offline at every field that works (floor ~6 ms; ~2× that live, past a 30
@@ -1746,8 +1762,8 @@ and the network console round.
    unit tests); on the console: a Cancel mid-pairing ends at once, and a PS5 signed in to another PSN account
    gets "didn't answer pairing through PSN" or "didn't accept" (which one isn't known yet). *(P0)*
 10b. **From PushFPS and Veyra, second pass** (2026-12-16, see §2): ~~the latency profile~~ (built, unit tests
-   only); ~~the Predict spike~~ (done: not built, cost); next, a reason for a black picture (spec done, then the
-   HUD), the RIFE benchmark; then one
+   only); ~~the Predict spike~~ (done: not built, cost); ~~a reason for a black picture~~ (built, unit tests only);
+   next, the RIFE benchmark; then one
    console round on the LAN with the camera spin: §4 7c's reorder wait and a stream with Steady Wi-Fi off and on
    (`/status` every 2 s), the latency profiles with `POST /latency-test`, and a video app on the PS5.
    *(P1)*

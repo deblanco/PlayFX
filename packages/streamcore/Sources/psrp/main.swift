@@ -281,6 +281,7 @@ func stream(_ console: ConsoleCredentials, _ args: Args) throws {
         case .nickname(let n): text = "nickname: \(n)"
         case .remoteProgress(let stage): text = "over the internet: \(stage.rawValue)"
         case .keyboard(let change, let field): text = "keyboard \(change.rawValue): \"\(field)\""
+        case .pictureWithheld(let on): text = on ? "picture withheld (content the console won't stream)" : "picture shown again"
         }
         log("[event] \(text)")
         ctl.queue.async { ctl.events.append(text) }

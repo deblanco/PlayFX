@@ -41,6 +41,8 @@ interface Session {
   readonly mic: MicState
   /** The console's text keyboard is open, with the field's text. */
   readonly keyboard: Option.Option<string>
+  /** The console shows something it won't stream (a video app, a protected screen): no picture, by its choice. */
+  readonly withheld: boolean
   /** The stream options the running session was started with. */
   readonly startedWith: StreamOptions
   /** The stream options the stream runs with once a reconnect under way is back (`startedWith` otherwise):
@@ -140,6 +142,7 @@ const Screens = () => {
       title: console.name,
       loginPin: Option.none(),
       keyboard: Option.none(),
+      withheld: false,
       mic: "off",
       startedWith: streamOptions(settings),
       runsWith: streamOptions(settings),
@@ -178,6 +181,7 @@ const Screens = () => {
     setSession({
       ...session,
       mic: "off", // the new session starts without it
+      withheld: false, // the new session says so again if it still is
       reconnecting: why,
       askFirst: false, // it starts with the settings as they are now
       runsWith: streamOptions(settings),
@@ -254,6 +258,9 @@ const Screens = () => {
       case "keyboard":
         setSession((s) => s && { ...s, keyboard: event.change === "close" ? Option.none() : Option.some(event.text) })
         break
+      case "pictureWithheld":
+        setSession((s) => s && { ...s, withheld: event.withheld })
+        break
       case "network":
         // The stream's sockets belong to the old network: reconnect at once rather than waiting for it
         // to time out. While offline there's nothing to do; the change back online triggers this.
@@ -275,7 +282,8 @@ const Screens = () => {
     if (afterStall(session) === "reconnect") reconnect("stalled")
     else fail(session, Option.some(stallMessage))
   })
-  const watchingPicture = session?.connected === true && session.reconnecting === false
+  // Not while the console withholds its picture on purpose: it may send no video then, and reconnecting won't help.
+  const watchingPicture = session?.connected === true && session.reconnecting === false && !session.withheld
   useEffect(() => {
     if (!watchingPicture) return
     const fiber = runtime.runFork(Effect.andThen(actions.watchForStall, Effect.sync(() => { onStall() })))
@@ -330,6 +338,7 @@ const Screens = () => {
           ps5={session.console.credentials.ps5}
           loginPin={session.loginPin}
           keyboard={session.keyboard}
+          withheld={session.withheld}
           mic={session.mic}
           onMicToggle={() => {
             const on = session.mic === "off"

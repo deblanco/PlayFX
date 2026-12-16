@@ -331,6 +331,11 @@ describe("describeEvent", () => {
     expect(describeEvent({ type: "network", online: false })).toEqual({ line: "The Mac went offline", warn: true })
     expect(describeEvent({ type: "microphone", state: "denied" })).toEqual({ line: "Microphone denied", warn: true })
     expect(describeEvent({ type: "keyboard", change: "open", text: "" }).line).toBe("Console keyboard: open")
+    expect(describeEvent({ type: "pictureWithheld", withheld: true })).toEqual({
+      line: "Console withholds its picture (it shows something it won't stream)",
+      warn: false,
+    })
+    expect(describeEvent({ type: "pictureWithheld", withheld: false }).line).toBe("Console shows its picture again")
   })
 })
 

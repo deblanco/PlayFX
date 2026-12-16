@@ -84,6 +84,9 @@ public final class StreamSession: StreamEngineSink {
         /// The console's text keyboard: a field was focused (with its text), its text changed, or the
         /// console closed it.
         case keyboard(KeyboardChange, text: String)
+        /// The console started (true) or stopped withholding its picture: it shows something it won't stream (a
+        /// video app, a protected screen). The session goes on meanwhile.
+        case pictureWithheld(Bool)
     }
 
     public enum KeyboardChange: String, Sendable {

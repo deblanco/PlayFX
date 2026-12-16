@@ -460,6 +460,7 @@ enum Recorded: Equatable {
     case keyboardOpened(String)
     case keyboardTextChanged(UInt32, String)
     case keyboardClosed
+    case pictureWithheld(Bool)
     case stats(StreamStats)
     case ended(StreamEndReason)
 }
@@ -499,6 +500,7 @@ final class EventRecorder: @unchecked Sendable {
             case .keyboardOpened(let text): recorded = .keyboardOpened(text)
             case .keyboardTextChanged(let sequence, let text): recorded = .keyboardTextChanged(sequence, text)
             case .keyboardClosed: recorded = .keyboardClosed
+            case .pictureWithheld(let on): recorded = .pictureWithheld(on)
             case .stats(let stats): recorded = .stats(stats)
             case .ended(let reason): recorded = .ended(reason)
             }

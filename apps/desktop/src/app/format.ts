@@ -459,6 +459,11 @@ export const describeEvent = (event: StreamEvent): { readonly line: string; read
       return { line: event.online ? "The Mac's network changed" : "The Mac went offline", warn: !event.online }
     case "nickname":
       return { line: `Console name: ${event.name}`, warn: false }
+    case "pictureWithheld":
+      return {
+        line: event.withheld ? "Console withholds its picture (it shows something it won't stream)" : "Console shows its picture again",
+        warn: false,
+      }
   }
 }
 

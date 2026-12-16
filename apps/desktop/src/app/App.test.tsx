@@ -1351,6 +1351,31 @@ describe("streaming", () => {
     })
   })
 
+  it("says why there's no picture while the console withholds it, and doesn't reconnect meanwhile", async () => {
+    const core = fakeCore()
+    core.state.status = status({ framesDecoded: 100 }) // the console sends no new frames while it withholds the picture
+    const { runtime } = await startStreaming(core, { testClock: true })
+    vi.mocked(core.service.startStream).mockClear()
+    const wait = (seconds: number) => act(() => runtime.runPromise(TestClock.adjust(seconds * 1000)))
+    act(() => {
+      core.emitStream({ type: "pictureWithheld", withheld: true })
+    })
+    const notice = screen.getByRole("status", { name: "Nothing to show over Remote Play" })
+    expect(notice).toHaveTextContent(/PS5 is showing something it doesn’t stream/)
+    await wait(20)
+    expect(core.service.startStream).not.toHaveBeenCalled()
+    expect(screen.getByRole("banner")).not.toHaveTextContent("Reconnecting")
+    act(() => {
+      core.emitStream({ type: "pictureWithheld", withheld: false })
+    })
+    expect(screen.queryByText("Nothing to show over Remote Play")).not.toBeInTheDocument()
+    // Shown again but still no frames: the stall watch is back.
+    await wait(7)
+    await waitFor(() => {
+      expect(core.service.startStream).toHaveBeenCalledTimes(1)
+    })
+  })
+
   it("gives up after repeated drops and goes home with the reason", async () => {
     const { core } = await startStreaming()
     const drop = () => {

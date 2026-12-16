@@ -416,6 +416,7 @@ func eventPayload(_ event: StreamSession.Event) -> [String: Any]? {
     case .loginPinRequested(let incorrect): return ["type": "loginPin", "incorrect": incorrect]
     case .nickname(let name): return ["type": "nickname", "name": name]
     case .keyboard(let change, let text): return ["type": "keyboard", "change": change.rawValue, "text": text]
+    case .pictureWithheld(let on): return ["type": "pictureWithheld", "withheld": on]
     case .rumble, .hapticRumble, .triggerEffects, .light, .playerIndex: return nil
     }
 }

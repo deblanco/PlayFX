@@ -311,6 +311,9 @@ export const StreamEvent = Schema.Union([
   /** The console's text keyboard: a field was focused (open, with its text), the console changed the
    * text, or it closed the keyboard itself. */
   Schema.Struct({ type: Schema.Literal("keyboard"), change: Schema.Literals(["open", "change", "close"]), text: Schema.String }),
+  /** The console started (true) or stopped withholding its picture: it shows something it won't stream (a video
+   * app, a protected screen). The session goes on meanwhile. */
+  Schema.Struct({ type: Schema.Literal("pictureWithheld"), withheld: Schema.Boolean }),
   /** Voice chat: the microphone's state after a request (denied = no permission; unavailable = no input,
    * or this build can't ask). */
   Schema.Struct({ type: Schema.Literal("microphone"), state: Schema.Literals(["on", "off", "denied", "unavailable"]) }),

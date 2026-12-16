@@ -827,6 +827,13 @@ The text keyboard is entirely on ctrl (`ctrl.md` §6.5). Nothing on the stream c
 | Trigger effects (§9.7), haptics stream (§9.9), intensities (§9.8) | yes | not seen |
 | Mic packet extra byte at offset 19 | yes | no |
 
+### 9.13 Content the console won't stream
+
+When the console shows something it won't stream, it says so on ctrl only (`ctrl.md` §6.7, display notices
+`0x0001` and `0x0016`; at connect, `RP-Prohibit`, `ctrl.md` §3.2). No stream message (§4) reports it, the
+stream connection stays up, and nothing on it needs answering. What video and audio the console sends
+meanwhile is open (`ctrl.md` §11 Q5).
+
 ---
 
 ## 10. Controller input: meaning of the feedback values

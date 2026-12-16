@@ -142,6 +142,24 @@ extension Serial {
             h.engine.stop()
         }
 
+        /// The console withholding its picture (display notices on ctrl) reaches the app, and the stream goes on.
+        @Test func aWithheldPictureReachesTheApp() async throws {
+            let console = try StreamConsole(ctrl: { peer in
+                peer.sendHead()
+                peer.send(0x33, sessionIDPlain)
+                peer.send(0x01, [1])
+                peer.send(0x16, [0, 0])
+                peer.send(0x16, [1, 0xff])
+                peer.send(0x01, [0])
+                peer.pump(limit: 30)
+            })
+            let h = try PlayFXHarness(console: console)
+            #expect(await waitUntil { h.sink.labels.contains("withheld false") && h.sink.labels.contains("connected") })
+            #expect(h.sink.labels.filter { $0.hasPrefix("withheld") } == ["withheld true", "withheld false"])
+            #expect(!h.sink.labels.contains { $0.hasPrefix("quit") })
+            h.engine.stop()
+        }
+
         @Test func theConsolesPINRequestsAndKeyboardPassThrough() async throws {
             let opened = [UInt8](repeating: 0, count: 28) + be32(3) + Array("abc".utf8)
             let changed = be32(2) + be32(0) + be32(2) + [UInt8](repeating: 0, count: 24) + be32(2) + Array("ab".utf8)

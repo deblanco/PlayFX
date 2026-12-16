@@ -171,14 +171,14 @@ C→S means client to console. S→C means console to client. Names are this spe
 
 | Type | Dir | Name | Payload (plaintext) |
 |---|---|---|---|
-| `0x0001` | S→C | Display notice A | ≥1 byte (§6.7) |
+| `0x0001` | S→C | Display notice A (content that can't be streamed) | 1 byte read: `01` set, `00` cleared (§6.7) |
 | `0x0004` | S→C | Login PIN request | empty |
 | `0x0005` | S→C | Login result | 1 byte: `00` accepted, `01` PIN incorrect |
 | `0x000D` | C→S | Keyboard enable | 16 bytes (§6.5) |
 | `0x0011` | C→S | Controller-features connect (sent with DualSense enable) | 16 bytes (§6.4) |
 | `0x0013` | C→S | DualSense features enable | 3 bytes `00 40 00` |
 | `0x0014` | C→S | Go to home screen | 16 bytes `00 FF` + 14 × `00` |
-| `0x0016` | S→C | Display notice B | ≥2 bytes (§6.7) |
+| `0x0016` | S→C | Display notice B (content that can't be streamed) | 2 bytes read: `01 ff` cleared, else set (§6.7) |
 | `0x0020` | C→S | Keyboard enable toggle | 1 byte `01` |
 | `0x0021` | S→C | Keyboard opened (console focused a text field) | §6.5 |
 | `0x0022` | S→C | Keyboard closed by console | ignored (any) |
@@ -355,18 +355,76 @@ The console can ask the client for text when a text field is focused.
   DirectMessage with mic info, stream.md §4.2) are neither sent nor handled by it. A console message of an
   unknown ctrl type is only counted (§4) and ignored.
 
-### 6.7 Display notices (`0x01`, `0x16`)
+### 6.7 Display notices: content the console won't stream (`0x01`, `0x16`)
 
-What existing clients make of these (semantics inferred, not confirmed):
+When the console is showing something it won't send over Remote Play (content that may not be streamed,
+e.g. a protected video or a screen it withholds), it says so with two S→C ctrl messages. Together they
+are the in-session form of `RP-Prohibit: 1` (§3.2), which reports the same state at connect time.
 
-- `0x0001` byte 0 = `01`: notice A is set, meaning the picture may become unavailable.
-- `0x0001` byte 0 = `00`: notice A is cleared. If notice B isn't active, the picture is available
-  again.
-- `0x0016` while notice A is set: unless bytes 0–1 are `01 FF`, the console is showing content that
-  can't be streamed (shown to the user as "can't display").
-- `0x0016` with bytes 0–1 = `01 FF`: that state is cleared.
+**Channel.** Ctrl only, on the LAN (TCP) and over the internet (RUDP, §10) alike. Both are ordinary
+binary frames (§5) with an encrypted payload, so each takes the next `remoteCounter` value (§4). The
+stream connection carries nothing for this: the stream schema has no such message (stream.md §4), and
+the reference client changes nothing on the stream when a notice comes or goes.
 
-This is the same state that `RP-Prohibit: 1` (§3.2) reports at connect time.
+**Payloads** (plaintext):
+
+| Type | Name | Bytes read | Values |
+|---|---|---|---|
+| `0x0001` | Display notice A | byte 0 | `01` set, `00` cleared. Other values: ignored by existing clients. |
+| `0x0016` | Display notice B | bytes 0–1 | `01 ff` cleared ("content can be shown"). `00 00` set: the console is showing content that can't be streamed. Any other value is also taken as set by the reference client today (see below). |
+
+- Bytes after these are not read by existing clients; their presence and meaning are unknown.
+- Lengths: a PS5 sent notice B as exactly 2 bytes (see "Observed on a real console"). A notice A with
+  an empty payload, or a notice B shorter than 2 bytes, has not been seen. **The reference client reads
+  byte 0 (A) and bytes 0–1 (B) without checking the payload length**, so such a frame makes it read past
+  the payload. A client must check the length first and ignore a shorter notice (a 1-byte notice B
+  still takes a `remoteCounter` value; an empty one doesn't, §4).
+- History of the B values (from the reference client's change history): the first version took only
+  `00 00` as "set"; a later change (2024-12, made to cover some edge cases) took every value other
+  than `01 ff` as "set". Which other values a console sends is not recorded (§11).
+
+**State and what each message does (client behaviour, observed; the meaning is inferred, §11).** The
+reference keeps two flags, A and B, both clear when ctrl starts, plus the "can't display" indication
+it shows the user:
+
+| Received | When | Effect in the reference client |
+|---|---|---|
+| A `01` | any time | A set. Nothing is shown yet. |
+| A `00` | B clear | A cleared, and "picture available" is reported (the indication is removed). This is reported even if nothing had been shown, e.g. an A `00` with no A `01` before it. |
+| A `00` | B set | Ignored: A stays set and the indication stays. |
+| B other than `01 ff` | A set and B clear | B set, and **"can't display"** is reported. |
+| B other than `01 ff` | A clear, or B already set | Ignored. A B "set" without an A `01` before it is not acted on. |
+| B `01 ff` | B set | B cleared. Nothing is reported: the indication stays until the next A `00`. |
+| B `01 ff` | B clear | Ignored. |
+| `RP-Prohibit: 1` in the ctrl response (§3.2) | at connect | "can't display" is reported at once. A and B stay clear, so the next A `00` removes it. |
+
+So the sequence the reference expects is: **start** A `01`, then B `00 00` (or another non-`01 ff`
+value); **end** B `01 ff`, then A `00`. If a console sent A `00` before B `01 ff`, the reference would
+leave its indication up until a later A `00`. Whether consoles always use this order is unverified
+(§11).
+
+**During the condition.**
+
+- The session stays up. Nothing ends: ctrl keeps running (heartbeats, §6.1), and the stream connection
+  is left alone. The reference keeps receiving and decoding whatever video and audio arrive, and keeps
+  sending controller input.
+- What the console sends on the stream meanwhile (frames of a substitute picture, black frames, or no
+  frames; whether audio continues) is not recorded in the reference client (§11).
+- The end of the condition is the notice pair above (B `01 ff`, A `00`); there is no stream-side signal.
+
+**Reply.** None. The client doesn't acknowledge either message on ctrl or on the stream.
+
+**What the reference shows (client choice, observed).** An overlay over the stream saying the screen
+holds content that can't be shown over Remote Play, with one action, "go to home screen", which sends
+`0x0014` (§6.8) and is the usual way out. The overlay appears only once at least one video frame has been
+shown, and takes the user's input for itself while it is up. It is removed on "picture available".
+
+**PS4 and PS5.** The reference handles both messages the same way for every target (PS4 and PS5) and on
+both the LAN and internet paths. Its change history describes the case as content that can't be viewed,
+either right after waking the console from rest mode or during a session. A PS5 sends at least notice B (observed); whether a PS4 sends either message is not recorded
+(§11).
+
+**Vectors.** V-C11.
 
 ### 6.8 Other client messages
 
@@ -528,7 +586,13 @@ PS5 14230000 over the internet (iPhone hotspot → home network), PlayFX's clean
    answer here (`01` = on) was a misreading of the reference and is withdrawn; a PS5 confirmed the new
    reading (2026-11-24). Still open: what bytes 0–1 (`00 01`) and 3 (`59`) mean, and whether a client may
    send `0x0030` at start-up or more than once.
-5. What display notices `0x0001` and `0x0016` mean, and their full payloads.
+5. Display notices (§6.7): their exact meaning (the start/end pairing is inferred from the reference client,
+   not documented); whether their payloads are ever longer than 1 (A) and 2 (B) bytes; which notice-B values
+   other than `00 00` and `01 ff` occur (the reference treats them all as "set"); whether the console always
+   clears B before A; what the stream carries meanwhile (a substitute picture, black frames or no video;
+   whether audio continues); whether the console sends A `00` at session start after `RP-Prohibit: 1`; and
+   whether a PS4 sends either message. A PS5 was seen sending B `01 ff` alone right after the session ID, with
+   no A before it.
 6. What `0x0011`, `0x0013`, `0x0910`, and the unknown fields of `0x0021`, `0x0024` and
    `RP-Server-Type` bytes 1–15 mean.
 7. Whether the console checks the keyboard `sequence` field.
@@ -705,3 +769,18 @@ Frame:
 00000026 0023 0000
 b2231dce4fa03fbd6fe77254bfb595bdbd84e8114941afbb3c97365e3b48850bee6deecfb8bf
 ```
+
+### V-C11. Display notices, PS5, `remoteCounter` = 2 to 5 [I]
+
+A made-up session (§6.7): the console starts showing content that can't be streamed, then stops. The session
+ID took `remoteCounter` 1 (as in V-C7), so the four notices take 2, 3, 4 and 5. Keys from session.md V-S3.
+
+| Counter | Message | Plaintext | Frame on the wire | Reference client's state after it |
+|---|---|---|---|---|
+| 2 | Notice A set | `01` | `00000001 0001 0000 0c` | A set; nothing shown |
+| 3 | Notice B set | `0000` | `00000002 0016 0000 8413` | A and B set; "can't display" |
+| 4 | Notice B cleared | `01ff` | `00000002 0016 0000 6f85` | A set; still "can't display" |
+| 5 | Notice A cleared | `00` | `00000001 0001 0000 aa` | both clear; "picture available" |
+
+[I]: a script written from §1 and session.md V-S3's keys alone; it reproduces V-C8 and
+session.md V-S4's IV(5) first. Not checked against the reference library ([C]).

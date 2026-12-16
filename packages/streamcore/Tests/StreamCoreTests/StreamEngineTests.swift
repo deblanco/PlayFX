@@ -18,6 +18,7 @@ func label(_ event: StreamSession.Event) -> String {
     case .playerIndex(let index): "player \(index)"
     case .nickname(let name): "nickname \(name)"
     case .keyboard(let change, let text): "keyboard \(change.rawValue) \(text)"
+    case .pictureWithheld(let on): "withheld \(on)"
     }
 }
 

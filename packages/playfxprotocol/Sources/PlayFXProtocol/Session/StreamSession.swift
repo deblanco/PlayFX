@@ -47,6 +47,7 @@ public final class StreamSession: @unchecked Sendable {
         var pinAccepted = false
         var ctrlUpAt: Double?
         var heartbeatSeen = false
+        var withheld = WithheldPicture()
         var unknownTypesLogged = Set<UInt16>()
         /// `ended` has been delivered (or a failed start has been torn down): nothing more will happen.
         var over = false
@@ -471,9 +472,13 @@ public final class StreamSession: @unchecked Sendable {
         case .ended(let reason):
             internet?.note("ctrl ended: \(reason)")
             controlEnded(reason)
-        case .connected:
-            lock.withLock { shared.ctrlUpAt = monotonicSeconds() }
+        case .connected(_, let prohibited):
+            let change = lock.withLock { () -> Bool? in
+                shared.ctrlUpAt = monotonicSeconds()
+                return shared.withheld.connected(prohibited: prohibited)
+            }
             internet?.note("ctrl: the console accepted the ctrl request")
+            if let change { postControl(.pictureWithheld(change)) }
         case .sessionID:
             internet?.note("ctrl: session ID arrived \(sinceCtrlUp())")
         case .heartbeat:
@@ -486,7 +491,11 @@ public final class StreamSession: @unchecked Sendable {
                 internet?.note(String(format: "ctrl: message of unknown type 0x%04x, %d byte(s) \(sinceCtrlUp()) "
                     + "(further messages of this type are not logged)", type, payload.count))
             }
-        case .displayNotice: break
+        case .displayNotice(let notice):
+            if let change = lock.withLock({ shared.withheld.apply(notice) }) {
+                internet?.note("ctrl: the console \(change ? "withholds its picture (content it won't stream)" : "shows its picture again")")
+                postControl(.pictureWithheld(change))
+            }
         }
     }
 

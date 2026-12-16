@@ -11,7 +11,7 @@ an interoperable client (`PlayFXProtocol`, Swift) from these documents alone.
 | [registration.md](registration.md) | Pairing with the console PIN: UDP search, HTTP request/response, body layout and encryption, errors, the pairing record to store; registration through PSN without a PIN (§8) |
 | [rpcrypt.md](rpcrypt.md) | "RP crypt": key/IV derivation and the AES-CFB payload cipher, for registration (LAN and PSN) and session use, PS4 and PS5 |
 | [session.md](session.md) | Session init over HTTP: request, nonce, refusals, the session crypt, what the stream stage gets |
-| [ctrl.md](ctrl.md) | The ctrl channel: request, message framing, counters, every message, heartbeats, how it ends |
+| [ctrl.md](ctrl.md) | The ctrl channel: request, message framing, counters, every message (including the display notices for content the console won't stream), heartbeats, how it ends |
 | [takion.md](takion.md) | Takion, the UDP transport (9296, and 9297 for the probe): packets, handshake, chunks and acks, GKCrypt (AES-GCM, key positions), the AV packet header, congestion reports, controller feedback packets, sequence numbers, PlayFX's own reorder policy |
 | [stream.md](stream.md) | The stream connection over Takion: protobuf messages, the network probe, the Hello/HelloReply handshake with secp256k1 ECDH, the launch spec, stream info, heartbeats, IDR and corrupt-frame reports, quit reasons, rumble, trigger effects, haptics, LED, motion, touch, the mic |
 | [av.md](av.md) | Audio and video frames: unit assembly, the Reed-Solomon (Cauchy, GF(2^8)) FEC in full, the Annex-B access unit, H.264/HEVC bitstream facts, Opus audio and haptics, the mic upstream |

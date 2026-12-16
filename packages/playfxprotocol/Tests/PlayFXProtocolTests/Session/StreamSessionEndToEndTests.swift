@@ -553,6 +553,30 @@ extension StreamSessionSuites {
             #expect(!session.sendMicrophoneFrame([UInt8](repeating: 1, count: 40)))
         }
 
+        /// The display notices (ctrl.md §6.7, V-C11's sequence) and `RP-Prohibit` reach the app as the picture being
+        /// withheld and shown again, once each, and the session stays up.
+        @Test(arguments: [false, true])
+        func aWithheldPictureIsReportedAndTheSessionStaysUp(prohibited: Bool) async throws {
+            let console = try StreamConsole(ctrl: { peer in
+                peer.sendHead(extra: prohibited ? ["RP-Prohibit: 1"] : [])
+                peer.send(0x33, sessionIDPlain)
+                peer.send(0x01, [1])
+                peer.send(0x16, [0, 0])
+                peer.send(0x16, [1, 0xff])
+                peer.send(0x01, [0])
+                peer.send(0xfe)
+                peer.pump(limit: 30)
+            })
+            defer { console.stop() }
+            let recorder = EventRecorder()
+            let session = try await startSession(console, recorder: recorder)
+            defer { session.stop() }
+            #expect(await recorder.wait { $0.contains(.pictureWithheld(false)) })
+            let withheld = recorder.all.compactMap { if case .pictureWithheld(let on) = $0 { on } else { nil } }
+            #expect(withheld == [true, false])
+            #expect(recorder.ended.isEmpty)
+        }
+
         @Test func loginPINAndKeyboardPassThroughCtrl() async throws {
             let opened = [UInt8](repeating: 0, count: 28) + be32(3) + Array("abc".utf8)
             let changed = be32(2) + be32(0) + be32(2) + [UInt8](repeating: 0, count: 24) + be32(2) + Array("ab".utf8)

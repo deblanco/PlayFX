@@ -162,6 +162,9 @@ public enum StreamEvent {
     case keyboardOpened(text: String)
     case keyboardTextChanged(sequence: UInt32, text: String)
     case keyboardClosed
+    /// The console started (true) or stopped (false) withholding its picture: it shows something it won't stream,
+    /// such as a video app or a protected screen. The session stays up meanwhile (ctrl.md §6.7).
+    case pictureWithheld(Bool)
     case stats(StreamStats)
     /// Always the last event, delivered exactly once.
     case ended(StreamEndReason)

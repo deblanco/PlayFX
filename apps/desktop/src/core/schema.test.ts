@@ -135,6 +135,8 @@ describe("StreamEvent", () => {
       { type: "quit", reason: "Connection lost", error: true },
       { type: "loginPin", incorrect: false },
       { type: "nickname", name: "PS5-123" },
+      { type: "pictureWithheld", withheld: true },
+      { type: "pictureWithheld", withheld: false },
     ]
     for (const event of events) expect(Schema.decodeUnknownSync(StreamEvent)(event)).toEqual(event)
   })
@@ -143,6 +145,7 @@ describe("StreamEvent", () => {
     expect(decodes(StreamEvent, { type: "paused" })).toBe(false)
     expect(decodes(StreamEvent, { type: "quit", reason: "x" })).toBe(false)
     expect(decodes(StreamEvent, { type: "loginPin" })).toBe(false)
+    expect(decodes(StreamEvent, { type: "pictureWithheld" })).toBe(false)
     expect(decodes(StreamEvent, "connected")).toBe(false)
   })
 })
