@@ -54,79 +54,13 @@ func predict(_ args: Args) throws {
     let limit = Int(args["frames"] ?? "") ?? .max
     let flowScale = Double(args["flow-scale"] ?? "") ?? 0.5
 
-    let asset = AVURLAsset(url: URL(fileURLWithPath: input))
-    let track = try blocking { try await asset.loadTracks(withMediaType: .video).first }
-    guard let track else { throw fail("\(input) has no video") }
-    let size = try blocking { try await track.load(.naturalSize) }
-    let sourceWidth = Int(size.width), sourceHeight = Int(size.height)
-    let wanted = (args["size"] ?? "").split(separator: "x").compactMap { Int($0) }
-    let width = wanted.count == 2 ? wanted[0] : sourceWidth, height = wanted.count == 2 ? wanted[1] : sourceHeight
-    let pan = (args["pan"] ?? "").split(separator: ",").compactMap { Int($0) }
-    let reader = try AVAssetReader(asset: asset)
-    let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
-        kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
-        kCVPixelBufferIOSurfacePropertiesKey as String: [:],
-        kCVPixelBufferMetalCompatibilityKey as String: true,
-    ])
-    reader.add(output)
-    guard reader.startReading() else { throw fail("can't read \(input): \(reader.error?.localizedDescription ?? "?")") }
-
-    var transferOut: VTPixelTransferSession?
-    VTPixelTransferSessionCreate(allocator: nil, pixelTransferSessionOut: &transferOut)
-    guard let transfer = transferOut else { throw fail("no pixel transfer session") }
+    let clip = try BenchClip(input, size: args["size"], pan: args["pan"])
+    let width = clip.width, height = clip.height, pan = clip.pan
+    let convert = clip.convert, bgra = clip.bgra, buffer = clip.buffer, nextFrame = clip.next
     var cacheOut: CVMetalTextureCache?
     CVMetalTextureCacheCreate(nil, nil, device, nil, &cacheOut)
     guard let cache = cacheOut else { throw fail("no Metal texture cache") }
 
-    func buffer(_ format: OSType, _ w: Int, _ h: Int, attributes: [String: Any] = [:]) -> CVPixelBuffer? {
-        var attrs = attributes
-        attrs[kCVPixelBufferIOSurfacePropertiesKey as String] = [:]
-        attrs[kCVPixelBufferMetalCompatibilityKey as String] = true
-        var b: CVPixelBuffer?
-        CVPixelBufferCreate(nil, w, h, format, attrs as CFDictionary, &b)
-        return b
-    }
-    func convert(_ frame: CVPixelBuffer, _ format: OSType, _ w: Int, _ h: Int) -> CVPixelBuffer? {
-        guard let out = buffer(format, w, h), VTPixelTransferSessionTransferImage(transfer, from: frame, to: out) == noErr else { return nil }
-        return out
-    }
-    func bgra(_ frame: CVPixelBuffer) -> CVPixelBuffer? { convert(frame, kCVPixelFormatType_32BGRA, width, height) }
-
-    // The frames, as NV12 at the stream size: the clip's, scaled, or a window panning over its first frame.
-    var panBase: CVPixelBuffer?
-    var produced = 0
-    func nextFrame() -> CVPixelBuffer? {
-        defer { produced += 1 }
-        if pan.count == 2 {
-            if panBase == nil {
-                guard let sample = output.copyNextSampleBuffer(), let first = CMSampleBufferGetImageBuffer(sample) else { return nil }
-                panBase = convert(first, kCVPixelFormatType_32BGRA, sourceWidth, sourceHeight)
-            }
-            guard let base = panBase, let window = buffer(kCVPixelFormatType_32BGRA, width, height) else { return nil }
-            // A triangle wave inside the room the frame leaves: constant speed, turning back at the edges.
-            func place(_ step: Int, _ room: Int) -> Int {
-                guard room > 0 else { return 0 }
-                let p = abs(step * produced) % (2 * room)
-                return p <= room ? p : 2 * room - p
-            }
-            let x = place(pan[0], sourceWidth - width), y = place(pan[1], sourceHeight - height)
-            CVPixelBufferLockBaseAddress(base, .readOnly)
-            CVPixelBufferLockBaseAddress(window, [])
-            defer {
-                CVPixelBufferUnlockBaseAddress(window, [])
-                CVPixelBufferUnlockBaseAddress(base, .readOnly)
-            }
-            guard let from = CVPixelBufferGetBaseAddress(base), let to = CVPixelBufferGetBaseAddress(window) else { return nil }
-            let fromRow = CVPixelBufferGetBytesPerRow(base), toRow = CVPixelBufferGetBytesPerRow(window)
-            for row in 0..<height {
-                memcpy(to + row * toRow, from + (y + row) * fromRow + x * 4, width * 4)
-            }
-            return convert(window, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, width, height)
-        }
-        guard let sample = output.copyNextSampleBuffer(), let frame = CMSampleBufferGetImageBuffer(sample) else { return nil }
-        if width == sourceWidth, height == sourceHeight { return frame }
-        return convert(frame, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, width, height)
-    }
     func texture(_ b: CVPixelBuffer, _ format: MTLPixelFormat) -> MTLTexture? {
         var t: CVMetalTexture?
         CVMetalTextureCacheCreateTextureFromImage(nil, cache, b, nil, format, CVPixelBufferGetWidth(b), CVPixelBufferGetHeight(b), 0, &t)
@@ -226,38 +160,12 @@ func predict(_ args: Args) throws {
     }
     _ = held
 
-    func stats(_ v: [Double]) -> String {
-        guard !v.isEmpty else { return "—" }
-        let s = v.sorted()
-        func pct(_ p: Double) -> Double { s[min(s.count - 1, Int(Double(s.count - 1) * p))] }
-        return String(format: "mean %.1f ms · p50 %.1f · p95 %.1f · max %.1f", s.reduce(0, +) / Double(s.count), pct(0.5), pct(0.95), s.last ?? 0)
-    }
-    func line(_ name: String, _ v: [FrameQuality]) -> String {
-        String(format: "  %@ %6.2f · %6.2f · %6.2f  (%d)", name.padding(toLength: 22, withPad: " ", startingAt: 0),
-               v.map(\.psnr).reduce(0, +) / Double(max(v.count, 1)), v.map(\.psnr).min() ?? 0, v.map(\.worstTile).min() ?? 0, v.count)
-    }
     print("frames: \(index) (\(width)x\(height)); forecasts: \(totals.count)")
-    print("optical flow, wall:   \(stats(flowTimes))")
-    print("warp, GPU:            \(stats(warpTimes))")
-    print("forecast, wall total: \(stats(totals))")
+    print("optical flow, wall:   \(benchStats(flowTimes))")
+    print("warp, GPU:            \(benchStats(warpTimes))")
+    print("forecast, wall total: \(benchStats(totals))")
     print("PSNR against the real frame, dB: mean · worst frame · worst tile (16x9)  (count)")
-    print(line("forecast (Predict)", scores.forecast))
-    print(line("hold newest", scores.hold))
-    print(line("VT midpoint (waits)", scores.midpoint))
-}
-
-/// How close two BGRA images of the same size are (`FrameQuality`).
-private func benchQuality(_ a: CVPixelBuffer, _ b: CVPixelBuffer) -> FrameQuality {
-    CVPixelBufferLockBaseAddress(a, .readOnly)
-    CVPixelBufferLockBaseAddress(b, .readOnly)
-    defer {
-        CVPixelBufferUnlockBaseAddress(a, .readOnly)
-        CVPixelBufferUnlockBaseAddress(b, .readOnly)
-    }
-    guard let pa = CVPixelBufferGetBaseAddress(a)?.assumingMemoryBound(to: UInt8.self),
-          let pb = CVPixelBufferGetBaseAddress(b)?.assumingMemoryBound(to: UInt8.self) else {
-        return FrameQuality(psnr: 0, worstTile: 0)
-    }
-    return FrameQuality(pa, rowBytes: CVPixelBufferGetBytesPerRow(a), pb, rowBytes: CVPixelBufferGetBytesPerRow(b),
-                        width: CVPixelBufferGetWidth(a), height: CVPixelBufferGetHeight(a))
+    print(benchLine("forecast (Predict)", scores.forecast))
+    print(benchLine("hold newest", scores.hold))
+    print(benchLine("VT midpoint (waits)", scores.midpoint))
 }

@@ -31,6 +31,7 @@ import StreamCore
 //                       (also &ml=1: Apple ML super-resolution first, for streams up to 1280 px wide)
 //   psrp interpolate <in.mov> [--out out.mov] [--frames N]   frame interpolation bench on a video file (no console)
 //   psrp predict <in.mov> [--size WxH] [--pan DX,DY]           Predict (forecast) spike: quality and cost (no console)
+//   psrp rife <in.mov> --model M.mlpackage [--size WxH] [--pan DX,DY] [--units all|ane|gpu]   RIFE benchmark (no console)
 //   psrp play <clip.mov> [--interpolate] [--jitter MS] [--seconds N] [--screen NAME]   frame pacing on a real screen
 //   psrp pad [--port 7778]                  the Mac's controller without a console: live state, rumble and
 //                                           trigger-effect tests (see Pad.swift)
@@ -165,6 +166,9 @@ func run() throws {
 
     case "predict":
         try predict(args)
+
+    case "rife":
+        try rife(args)
 
     case "play":
         try play(args)

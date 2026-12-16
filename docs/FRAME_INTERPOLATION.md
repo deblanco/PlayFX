@@ -671,8 +671,48 @@ frame.
   blend would answer that loss.
 - Below a quarter-size field the flow breaks down (33 dB on the still clip).
 
-Worth trying again if a cheaper motion source turns up, for example RIFE's own flow if RIFE is adopted (below).
-Until then the bench stays as `psrp predict`.
+Worth trying again if a cheaper motion source turns up (RIFE's own flow isn't one: see below). Until then the bench
+stays as `psrp predict`.
+
+### RIFE (benchmark, 2026-12-16: not built)
+
+PushFPS's frame generation runs RIFE, a network that estimates the motion between two frames and blends them along
+it. We benchmarked Practical-RIFE 4.25, the version its author recommends (hzwer; code and weights MIT), against
+VideoToolbox. The model was converted to Core ML by `packages/streamcore/scripts/convert-rife.py`, a build-time
+tool: the model's code and weights stay outside the repository, and nothing of it ships. The conversion is fp16, at
+one fixed size per model, padded to multiples of 64. `psrp rife` scores it as `--truth` does: every other frame is
+held back and made from its two neighbours. Its columns are RIFE's midpoint, VideoToolbox's raw midpoint (before
+the lane's still-area blend) and repeating the previous frame. The clip is the 1080p60 raw-stream recording scaled
+to the size (mostly still), plus synthetic pans over its first frame. Offline on an M2 Pro, 60 images each:
+
+| Size | Clip | RIFE (GPU) | VideoToolbox | RIFE | VT midpoint | Repeat |
+|---|---|---|---|---|---|---|
+| 720p | still | 32.7 ms | 7.3 ms | 50.8 · 44.2 · 26.7 | 38.4 · 37.9 · 24.1 | 49.2 · 42.7 · 24.8 |
+| 720p | pan 8,3 | 31.5 ms | 6.0 ms | 48.9 · 34.4 · 21.3 | 42.3 · 36.8 · 24.8 | 23.6 · 22.2 · 13.6 |
+| 720p | pan 24,9 | 31.5 ms | 6.0 ms | 41.4 · 24.8 · 11.7 | 35.5 · 24.8 · 12.4 | 18.1 · 17.0 · 9.1 |
+| 1080p | still | 64.0 ms | 15.4 ms | 49.4 · 43.6 · 26.0 | 44.3 · 41.7 · 25.8 | 48.7 · 42.5 · 23.7 |
+| 1080p | pan 8,3 | 63.8 ms | 15.4 ms | 49.7 · 29.3 · 19.4 | 40.8 · 28.9 · 19.1 | 24.4 · 23.4 · 14.3 |
+| 1080p | pan 24,9 | 64.8 ms | 15.7 ms | 42.2 · 18.9 · 11.3 | 37.4 · 18.9 · 11.4 | 18.6 · 17.9 · 10.0 |
+
+PSNR in dB: mean · worst frame · worst 16×9 tile. The times are the Core ML call alone, after warm-up. The padding
+and crop add 2–4 ms of CPU.
+
+**Verdict: not built.** The go/no-go was VideoToolbox's worst tile beaten (SDR), or MetalFX's zero-motion field
+(HDR), at a cost that fits the lane.
+- **It doesn't run on the Neural Engine.** Its warps (`grid_sample`, Core ML's `resample`) have no Neural Engine
+  form. With Core ML choosing, 292 of the operations go to the Neural Engine and 30 to the GPU, and the switching
+  costs 85 ms an image at 720p. Neural Engine only, Core ML runs it all on the CPU (310 ms at 540p). On the GPU
+  alone it is fastest: 20 ms at 540p, 31.5 at 720p, 64 at 1080p. That is 4–5× VideoToolbox, which also leaves the
+  GPU free for MetalFX upscaling. The lite model is no cheaper (33.6 ms at 720p).
+- **Its quality isn't better where it counts.** Its means run 5–10 dB above VideoToolbox's raw output, being sharper
+  on average, but its worst tile is level at 1080p and lower on the 720p slow pan (21.3 against 24.8 dB).
+- **Half-scale motion**, Practical-RIFE's own `--scale 0.5`, costs about a third less (21 / 43 ms) and loses
+  5–15 dB, falling under VideoToolbox even on the still clip (35.9 / 37.2 dB mean).
+- **HDR:** it would need PQ in and out like the MetalFX path. At 31–64 ms of GPU against MetalFX zero-motion's
+  7.9 ms, the cost rules it out before quality.
+
+So no `RIFEMaker`, and no motion source for Predict either. The bench stays as `psrp rife`, in case a smaller model,
+or a newer chip's GPU or Neural Engine, changes the cost.
 
 ## How to test it
 
@@ -691,6 +731,10 @@ swift build -c release --product psrp      # release: the PSNR loop is slow in d
 
 # Predict (forecast) quality and cost against holding the frame and the VT midpoint
 .build/release/psrp predict clip.mov --frames 161 --size 1920x1080 [--pan 8,3] [--flow-scale 0.25]
+
+# RIFE against VT and repeating the frame (a model from Practical-RIFE's README, converted first)
+python3 scripts/convert-rife.py --train-log path/to/train_log --size 1280x768 [--scale 0.5] --out rife.mlpackage
+.build/release/psrp rife clip.mov --model rife.mlpackage --size 1280x720 --frames 121 --units gpu [--pan 8,3]
 
 # Live pacing on a real display (Sidecar by default; --screen NAME for another)
 .build/release/psrp play clip.mov --interpolate --jitter 8 --seconds 10

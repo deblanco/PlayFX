@@ -3,7 +3,9 @@
 Roadmap and gap list for **PlayFX** — a macOS PS5 (and PS4) Remote Play client.
 Status legend: ✅ done · 🔶 partial · ❌ not started.
 
-Last updated 2026-12-16, after **"Nothing to show over Remote Play"** (from PushFPS, second pass): the console's display
+Last updated 2026-12-16, after **the RIFE benchmark** (from PushFPS, second pass; not built): Practical-RIFE on Core ML
+runs only on the GPU, at 4–5× VideoToolbox's cost, with no better worst tile (`psrp rife`; counts unchanged). Before
+that, **"Nothing to show over Remote Play"**: the console's display
 notices and `RP-Prohibit` (spec'd clean-room in ctrl.md §6.7) reach the app as a withheld picture, with a notice over
 the video and no stall reconnect meanwhile (PlayFXProtocol 901 tests, 97.5% lines / 96.7% functions; StreamCore 536,
 92.1% / 89.9%; 90.7% / 88.7% in VM mode; TS 431, 97.9% lines; Rust 91.4% lines). Before that, the **Predict spike**
@@ -1679,9 +1681,18 @@ and the network console round.
   fps game's 17 ms, and it would share the Neural Engine with ML upscaling). **Quality is mixed**: far ahead of holding
   the frame on steady pans (41–49 vs 19–24 dB mean), level on the GTA VI clip's worst tile, but a fast pan's turn-back
   overshoots (worst tile 8.3 vs 9.6 dB) and still scenes lose 4–6 dB mean to flow noise. Revisit with a cheaper
-  motion source (RIFE's flow, if RIFE is adopted).
-- ❌ **RIFE on the Neural Engine** (MIT; check the weights' licence): Core ML engine behind `MiddleFrameMaker`,
-  benchmarked against VideoToolbox and MetalFX first; adopted only where it wins (SDR worst tile, or HDR motion).
+  motion source (RIFE's flow isn't one: see the next entry).
+- ✅ **RIFE, benchmarked: not built** (2026-12-16, `psrp rife`, offline on the M2 Pro, see FRAME_INTERPOLATION.md
+  "RIFE"). Practical-RIFE 4.25 and 4.25.lite (code and weights MIT) were converted to Core ML fp16 by
+  `scripts/convert-rife.py`, a build-time tool; the model stays out of the repository, so nothing new ships and there
+  is no `THIRD_PARTY_LICENSES` entry. **It doesn't fit the Neural Engine**: its warps have no Neural Engine form, so
+  Core ML splits it with the GPU (85 ms at 720p), or runs it on the CPU when asked for the Neural Engine alone
+  (310 ms at 540p). **On the GPU alone**: 31.5 ms at 720p and 64 ms at 1080p, against VideoToolbox's 6 and 15 ms,
+  and on the GPU that MetalFX upscaling needs. **Quality**: means 5–10 dB above VideoToolbox's raw midpoint, but the
+  worst tile is level at 1080p and lower on the 720p slow pan (21.3 vs 24.8 dB). Half-scale motion costs a third less
+  and loses 5–15 dB. HDR: 31–64 ms of GPU against MetalFX zero-motion's 7.9 ms rules it out on cost. Both gates fail.
+  `psrp predict` and `psrp rife` now share their clip source (`BenchClip`); a documented Predict row reproduces
+  exactly.
 - Left out: Crosshair Hold, Live HUD Lock and SubtitleHold (picture quality, still left for evidence);
   Optimise-for-my-PC (Windows method matrix); the adaptive multiplier (we already fill to the screen's rate); the
   59.94 Hz slip pacing (Windows fixed-refresh presentation; our clock slides); their chiaki, WASAPI and D3D fixes.
@@ -1763,7 +1774,7 @@ and the network console round.
    gets "didn't answer pairing through PSN" or "didn't accept" (which one isn't known yet). *(P0)*
 10b. **From PushFPS and Veyra, second pass** (2026-12-16, see §2): ~~the latency profile~~ (built, unit tests
    only); ~~the Predict spike~~ (done: not built, cost); ~~a reason for a black picture~~ (built, unit tests only);
-   next, the RIFE benchmark; then one
+   ~~the RIFE benchmark~~ (done: not built, cost on the GPU, no better worst tile); next, one
    console round on the LAN with the camera spin: §4 7c's reorder wait and a stream with Steady Wi-Fi off and on
    (`/status` every 2 s), the latency profiles with `POST /latency-test`, and a video app on the PS5.
    *(P1)*
