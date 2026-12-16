@@ -549,6 +549,19 @@ passcode):
   (discovery status 620) within about 6 s.
 - A client-side close (no message) ended the session without anything further from the console.
 
+## Observed on a real console: display notices (2026-12-16)
+
+From PlayFX's own hardware check (PS5, `system-version` 14420001, a session over a VPN to the console's LAN,
+SDR 1080p60 and HDR 1080p30 streams alike, a game running):
+
+- Opening the control centre over the game (the PS button, then Right and Left in it) made the console send
+  display notice B twice, with no notice A before or after: `01 ff`, then `00 00`. The video kept coming at the
+  stream's rate meanwhile, and the picture showed the game with the control centre. Nothing followed when the
+  control centre closed.
+- So a notice B "set" on its own doesn't mean a withheld picture; the reference's rule, which ignores B "set"
+  without an A `01` before it (§6.7), matches this. A sequence that starts with A `01` wasn't seen (no video app
+  was installed to try).
+
 ## Observed on a real console: the microphone (2026-11-24)
 
 PS5, `system-version` 14230000, stream up, PlayFX's own client. It sent, at start-up after the session ID,
@@ -592,7 +605,8 @@ PS5 14230000 over the internet (iPhone hotspot → home network), PlayFX's clean
    clears B before A; what the stream carries meanwhile (a substitute picture, black frames or no video;
    whether audio continues); whether the console sends A `00` at session start after `RP-Prohibit: 1`; and
    whether a PS4 sends either message. A PS5 was seen sending B `01 ff` alone right after the session ID, with
-   no A before it.
+   no A before it, and B `01 ff` then B `00 00` with no A when its control centre opened over a picture it
+   kept streaming (see "Observed on a real console: display notices"); what that pair means there is open.
 6. What `0x0011`, `0x0013`, `0x0910`, and the unknown fields of `0x0021`, `0x0024` and
    `RP-Server-Type` bytes 1–15 mean.
 7. Whether the console checks the keyboard `sequence` field.

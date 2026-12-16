@@ -3,7 +3,9 @@
 Roadmap and gap list for **PlayFX** — a macOS PS5 (and PS4) Remote Play client.
 Status legend: ✅ done · 🔶 partial · ❌ not started.
 
-Last updated 2026-12-16, after **the RIFE benchmark** (from PushFPS, second pass; not built): Practical-RIFE on Core ML
+Last updated 2026-12-16, after **the withheld picture fixed on the console**: a PS5 sends display notice B alone when
+its control centre opens, so B now counts only after A `01` (PlayFXProtocol 902 tests, 97.5% lines). Before that,
+**the RIFE benchmark** (from PushFPS, second pass; not built): Practical-RIFE on Core ML
 runs only on the GPU, at 4–5× VideoToolbox's cost, with no better worst tile (`psrp rife`; counts unchanged). Before
 that, **"Nothing to show over Remote Play"**: the console's display
 notices and `RP-Prohibit` (spec'd clean-room in ctrl.md §6.7) reach the app as a withheld picture, with a notice over
@@ -1664,17 +1666,21 @@ and the network console round.
   won't stream (a video app, a protected screen) it says so on ctrl: display notices `0x0001` / `0x0016` and
   `RP-Prohibit: 1` at connect. A spec writer added the facts to `docs/protocol/ctrl.md` §6.7 (with vector V-C11) from
   chiaki-ng read-only; the code was written from the spec alone. PlayFXProtocol already decoded the notices (with the
-  length checks PushFPS's crash lacked) and dropped them; now `WithheldPicture` (our own, more forgiving rule: B "set"
-  starts it with or without A, B `01 ff` or A `00` ends it, whichever comes first, so it can't stick) emits
+  length checks PushFPS's crash lacked) and dropped them; now `WithheldPicture` (B "set" starts it only after A `01`,
+  as in the reference; B `01 ff` or A `00` ends it, whichever comes first, so it can't stick) emits
   `StreamEvent.pictureWithheld` once per change, through StreamCore (`pictureWithheld` event, logged) to the app, which
   shows "Nothing to show over Remote Play" over the video ("Press the PS button to leave it"), and holds off the
   stall watch meanwhile: the console may send no video then, and reconnecting would only loop. The session stays up.
   Verified by unit tests: the rule (V-C11, A `00` first, B without A, repeats, a lone B `01 ff`, RP-Prohibit), the
   whole session over loopback with and without RP-Prohibit (one true, one false, no end), the engine to its sink, the
   bridge payload, the TS schema, the log line, and the app (notice shown and gone, no reconnect in 20 s withheld,
-  the stall watch back once it's shown again). **Left, on the console:** open a video app on the PS5 (what the
-  stream carries meanwhile is open, ctrl.md §11 Q5); a "Go to home screen" button (`0x0014`) if the PS button isn't
-  enough.
+  the stall watch back once it's shown again). **On the console (2026-12-16, PS5 over a VPN, `psrp`):** the first
+  rule (B "set" with or without A) fired on the control centre: opening it over a game sends B `01 ff` then
+  B `00 00` with no A, while the video keeps coming, so the app would have shown "Nothing to show" over a working
+  picture and stopped watching for stalls. Fixed to the reference's start (B counts only after A `01`); with the
+  fix the same notices change nothing (checked on the PS5, SDR and HDR), and the observation is in ctrl.md.
+  **Left:** a real withheld picture (no video app is installed on the test PS5; what the stream carries meanwhile is
+  open, ctrl.md §11 Q5); a "Go to home screen" button (`0x0014`) if the PS button isn't enough.
 - ✅ **Predict, spiked: not built** (2026-12-16, `psrp predict`, offline on the M2 Pro, see FRAME_INTERPOLATION.md
   "Predict"): show the newest picture at once and forecast after it (`VTOpticalFlow` + a Metal warp). **Cost fails**
   the ≤ 8 ms gate: the flow alone is 8–16 ms offline at every field that works (floor ~6 ms; ~2× that live, past a 30

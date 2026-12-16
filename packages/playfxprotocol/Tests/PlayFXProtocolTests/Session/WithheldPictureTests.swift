@@ -21,13 +21,20 @@ import Testing
                      .b(payload: [1, 0xff], clearsState: true)]) == [nil, nil, true, false, nil])
     }
 
-    @Test func aSetWithoutNoticeAStillCountsAndRepeatsChangeNothing() {
-        #expect(run([.b(payload: [0, 0], clearsState: false), .b(payload: [2, 0], clearsState: false)]) == [nil, true, nil])
-        // A lone B 01 ff (seen from a PS5 right after the session ID) and a lone A are no change.
-        #expect(run([.b(payload: [1, 0xff], clearsState: true), .a(set: true), .a(set: false)]) == [nil, nil, nil, nil])
+    @Test func notesBWithoutAChangeNothing() {
+        // Seen from a PS5 when its control centre opens over a game it keeps streaming: B 01 ff, then B 00 00, no A.
+        #expect(run([.b(payload: [1, 0xff], clearsState: true), .b(payload: [0, 0], clearsState: false)]) == [nil, nil, nil])
+        // And after an A 00 the next B "set" needs a new A 01.
+        #expect(run([.a(set: true), .a(set: false), .b(payload: [0, 0], clearsState: false)]) == [nil, nil, nil, nil])
     }
 
-    @Test func rpProhibitAtConnectStartsItAndAnAZeroEndsIt() {
+    @Test func repeatsChangeNothing() {
+        #expect(run([.a(set: true), .b(payload: [0, 0], clearsState: false), .b(payload: [2, 0], clearsState: false),
+                     .a(set: true)]) == [nil, nil, true, nil, nil])
+        #expect(run([.a(set: false), .b(payload: [1, 0xff], clearsState: true)]) == [nil, nil, nil])
+    }
+
+    @Test func rpProhibitAtConnectStartsItAndEitherClearEndsIt() {
         #expect(run([.a(set: false)], prohibited: true) == [true, false])
         #expect(run([.b(payload: [1, 0xff], clearsState: true)], prohibited: true) == [true, false])
         var state = WithheldPicture()
