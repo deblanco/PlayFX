@@ -1,5 +1,5 @@
 import AVFoundation
-#if os(macOS)
+#if os(macOS) || targetEnvironment(macCatalyst)
 import CoreAudio
 #endif
 import os

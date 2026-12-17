@@ -978,7 +978,7 @@ public final class StreamRenderer: NSObject, MTKViewDelegate {
     }
 
     private static var reduceMotion: Bool {
-        #if canImport(AppKit)
+        #if os(macOS)
         NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         #else
         UIAccessibility.isReduceMotionEnabled
