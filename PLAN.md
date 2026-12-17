@@ -942,6 +942,10 @@ submodule and links StreamCore directly (no C bridge). StreamCore builds for iOS
   presented-time handlers in its SDK, so those steps report unavailable there; on devices all of them run.
 - `NetworkWatch` is public (the iOS app reconnects on a network change as the Mac app does). Dev file stores use
   `NSHomeDirectory()` (same path on macOS; the app's sandbox on iOS).
+- *Device file stores*: an iOS app may only write under Documents, Library and tmp, so development builds keep
+  their file stores in Application Support/psrp there (`devStoreFolder`; ~/.config/psrp on macOS as before). Verified on
+  an iPad Pro (M1): pairing and PSN sign-in imported, PS5 woken from rest, streamed with ML super-resolution and
+  frame interpolation on, rest mode sent.
 - *Mac Catalyst* builds too (the iOS app's GPU test on Apple silicon): reduce-motion reads `UIAccessibility` there
   (`os(macOS)`, not `canImport(AppKit)`), and `AudioPlayer` imports CoreAudio. A Catalyst run against a PS5 on an M2 Pro
   showed ML super-resolution, MetalFX (720p stream) and RIFE frame interpolation on through the iOS code paths.

@@ -79,12 +79,12 @@ public final class KeychainTokenStore: PSNTokenStore {
 public final class FileTokenStore: PSNTokenStore {
     public let url: URL
 
-    /// `$PSRP_TOKEN_FILE`, else ~/.config/psrp/psn-tokens.json (next to psrp's pairing keys).
+    /// `$PSRP_TOKEN_FILE`, else psn-tokens.json in `devStoreFolder` (next to psrp's pairing keys on macOS).
     public static var defaultURL: URL {
         if let path = ProcessInfo.processInfo.environment["PSRP_TOKEN_FILE"], !path.isEmpty {
             return URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
         }
-        return URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".config/psrp/psn-tokens.json")
+        return devStoreFolder.appendingPathComponent("psn-tokens.json")
     }
 
     public init(url: URL = FileTokenStore.defaultURL) { self.url = url }

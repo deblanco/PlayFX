@@ -58,14 +58,14 @@ public final class FileSecretStore: SecretStore {
     private let url: URL
     private let lock = NSLock()
 
-    /// `$PSRP_SECRET_FILE`, else ~/.config/psrp/playfx-secrets.json (next to psrp's pairing keys).
+    /// `$PSRP_SECRET_FILE`, else playfx-secrets.json in `devStoreFolder` (next to psrp's pairing keys on macOS).
     public init(url: URL? = nil) {
         if let url {
             self.url = url
         } else if let path = ProcessInfo.processInfo.environment["PSRP_SECRET_FILE"], !path.isEmpty {
             self.url = URL(fileURLWithPath: path)
         } else {
-            self.url = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".config/psrp/playfx-secrets.json")
+            self.url = devStoreFolder.appendingPathComponent("playfx-secrets.json")
         }
     }
 
@@ -103,4 +103,14 @@ final class MemorySecretStore: SecretStore {
     func get(_ key: String) -> String? { values[key] }
     func set(_ key: String, _ value: String) throws { values[key] = value }
     func remove(_ key: String) { values[key] = nil }
+}
+
+/// Where development builds keep their file stores: ~/.config/psrp on macOS (psrp's folder); on iOS, Application
+/// Support in the app's container, since an app may only write under Documents, Library and tmp there.
+var devStoreFolder: URL {
+    #if os(macOS)
+    URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".config/psrp")
+    #else
+    URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support/psrp")
+    #endif
 }
