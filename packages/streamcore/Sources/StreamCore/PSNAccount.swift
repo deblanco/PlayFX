@@ -84,7 +84,7 @@ public final class FileTokenStore: PSNTokenStore {
         if let path = ProcessInfo.processInfo.environment["PSRP_TOKEN_FILE"], !path.isEmpty {
             return URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
         }
-        return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/psrp/psn-tokens.json")
+        return URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".config/psrp/psn-tokens.json")
     }
 
     public init(url: URL = FileTokenStore.defaultURL) { self.url = url }

@@ -3,7 +3,10 @@
 Roadmap and gap list for **PlayFX** — a macOS PS5 (and PS4) Remote Play client.
 Status legend: ✅ done · 🔶 partial · ❌ not started.
 
-Last updated 2026-12-16, after **RIFE as a choice of frame-interpolation engine**: Settings → Picture → Interpolation
+Last updated 2026-12-17, after **StreamCore builds for iOS and iPadOS** (for the separate PlayFX iOS app, which takes
+this repo as a submodule): the macOS-only adapters (IOKit HID, the CoreAudio HAL, `osascript`) are behind `#if os(macOS)`,
+and the hardware ML, MetalFX and presentation-time steps report unavailable in the iOS Simulator; macOS behaviour and
+the StreamCore tests are unchanged (all pass). Before that, **RIFE as a choice of frame-interpolation engine**: Settings → Picture → Interpolation
 engine, VideoToolbox (default) or RIFE (Practical-RIFE 4.25 in Core ML on the GPU, ×2, models bundled), stepping down
 in size and going back to VideoToolbox when this Mac can't keep up, with the reason in Settings and the stats line
 (StreamCore 553 tests, 92.3% / 90.0%; 89.8% / 88.1% in VM mode; TS 437, 98.0% lines). Before that, **the console
@@ -853,9 +856,20 @@ Work items:
 
 ### Out of scope: other platforms
 
-The project focuses on **macOS only** (decided 2026-11-18). Not planned: an iOS app (Expo), Windows /
-Linux (would need a non-Apple decode/render/input layer, e.g. FSR), or a browser build (no raw UDP/TCP
-in a normal tab). StreamCore keeps its iOS target in `Package.swift`, but nothing depends on it.
+This repo's app is **macOS only** (decided 2026-11-18). Not planned here: Windows / Linux (would need a
+non-Apple decode/render/input layer, e.g. FSR), or a browser build (no raw UDP/TCP in a normal tab).
+
+🔶 **iOS and iPadOS** (2026-12-17): a separate native SwiftUI app (repo `playfx-ios`) takes this repo as a git
+submodule and links StreamCore directly (no C bridge). StreamCore builds for iOS devices and the iOS Simulator:
+- *Gated to macOS* (thin hardware adapters; the logic around them is shared and still tested on macOS): DualSense audio
+  haptics on USB (`HapticsDevices`, `HapticsOutputUnit`, `USBPadHID`) and Bluetooth (`BluetoothPad.find`,
+  `BluetoothHapticsSender`), output-device choice (`AudioOutput.devices`, `OutputDevices.coreAudio`), AWDL's
+  `osascript` helper. On iOS they find no pad / device, so haptics play as GameController rumble and sound follows
+  the system route (`PlatformShims.swift` keeps the shared types compiling).
+- *iOS Simulator only*: no MetalFX, VideoToolbox low-latency ML (super-resolution, frame interpolation) or
+  presented-time handlers in its SDK, so those steps report unavailable there; on devices all of them run.
+- `NetworkWatch` is public (the iOS app reconnects on a network change as the Mac app does). Dev file stores use
+  `NSHomeDirectory()` (same path on macOS; the app's sandbox on iOS).
 
 ### P4 — build, distribution, compliance
 

@@ -11,9 +11,11 @@ public final class FrameInterpolator {
     /// Whether this OS and Mac can run it at all. Not in a virtual machine: VideoToolbox reports it
     /// supported there, then crashes the process when it runs (seen on GitHub's macOS runners).
     public static var isAvailable: Bool {
+        #if !targetEnvironment(simulator)
         if #available(macOS 26.0, iOS 26.0, *) {
             return !isVirtualMachine && VTLowLatencyFrameInterpolationConfiguration.isSupported
         }
+        #endif
         return false
     }
 
@@ -74,6 +76,9 @@ public final class FrameInterpolator {
     /// run (unsupported format or size, the frames differ in size, or a phase isn't one of the points) or the
     /// processor failed on this pair (a fresh one starts with the next).
     public func make(previous: CVPixelBuffer, current: CVPixelBuffer, phases: [Float], steps: Int) -> [CVPixelBuffer]? {
+        #if targetEnvironment(simulator)
+        return nil // no VideoToolbox interpolation in the Simulator
+        #else
         guard #available(macOS 26.0, iOS 26.0, *), available, !phases.isEmpty,
               phases.allSatisfy({ Self.isPoint($0, steps: steps) }),
               CVPixelBufferGetPixelFormatType(current) == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
@@ -126,6 +131,7 @@ public final class FrameInterpolator {
             sessions.removeValue(forKey: steps)?.processor.retire()
             return nil
         }
+        #endif
     }
 
     /// Whether `phase` is one of the points the processor makes for `steps` (2^steps − 1 evenly spaced ones).
@@ -146,6 +152,9 @@ public final class FrameInterpolator {
     /// A session for this size and number of points, started if needed; false when it can't run at this size.
     @available(macOS 26.0, iOS 26.0, *)
     private func start(width w: Int, height h: Int, steps: Int) -> Bool {
+        #if targetEnvironment(simulator)
+        return false // no VideoToolbox interpolation in the Simulator
+        #else
         let sizeKey = "\(w)x\(h)"
         guard !failed.contains("\(sizeKey)/\(steps)") else { return false }
         if size?.width != w || size?.height != h {
@@ -183,6 +192,7 @@ public final class FrameInterpolator {
         sessionsStarted += 1
         Log.info(.renderer, "Frame interpolation on for \(sizeKey) streams, at \(steps == 1 ? "halves" : "quarters")")
         return true
+        #endif
     }
 
     private static func metalCompatible(_ attributes: [String: Any]) -> [String: Any] {

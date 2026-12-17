@@ -8,7 +8,9 @@ PlayFX: a PS5/PS4 Remote Play client for macOS (repo folder: `ps-remote-play`). 
   headless debugging.
 - `packages/playfxprotocol` — PlayFX's own Remote Play protocol implementation in Swift (proprietary), written
   clean-room from the facts-only spec in `docs/protocol`.
-- Scope: macOS only. No iOS/Expo, Windows/Linux or browser builds are planned.
+- Scope: this repo's app is macOS only. A separate native iOS/iPadOS app (`playfx-ios`) uses StreamCore as a git
+  submodule, so StreamCore must keep building for iOS (`#if os(macOS)` around macOS-only adapters). No
+  Windows/Linux or browser builds are planned.
 
 ## Rules
 

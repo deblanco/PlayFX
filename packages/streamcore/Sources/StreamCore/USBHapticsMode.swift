@@ -1,5 +1,7 @@
 import Foundation
+#if os(macOS)
 import IOKit.hid
+#endif
 import os
 
 // A DualSense on USB is a 4-channel sound device whose channels 3 and 4 drive its haptic actuators, but on macOS
@@ -34,7 +36,13 @@ final class USBHapticsMode: @unchecked Sendable {
     static let afterPadOutput: TimeInterval = 0.1
 
     /// The first DualSense on USB, if any (replaced in tests; none in a test run, see `PadHardware`).
-    nonisolated(unsafe) static var findPad: () -> PadReportSink? = { PadHardware.allowed ? USBPadHID.find() : nil }
+    nonisolated(unsafe) static var findPad: () -> PadReportSink? = {
+        #if os(macOS)
+        PadHardware.allowed ? USBPadHID.find() : nil
+        #else
+        nil // no HID access on iOS
+        #endif
+    }
 
     /// Counts the times the app drove a pad through GameController (whose reports may switch the pad back to rumble
     /// emulation); each `DualSenseHaptics` compares it with the count it saw last.
@@ -85,6 +93,7 @@ final class USBHapticsMode: @unchecked Sendable {
     static func describe(_ result: IOReturn) -> String { String(format: "IOReturn 0x%08x", UInt32(bitPattern: result)) }
 }
 
+#if os(macOS)
 /// The first DualSense (054C:0CE6) or DualSense Edge (054C:0DF2) on USB. Thin: needs a real pad.
 final class USBPadHID: PadReportSink {
     static let products = [0x0ce6, 0x0df2]
@@ -121,3 +130,4 @@ final class USBPadHID: PadReportSink {
 
     deinit { close() }
 }
+#endif

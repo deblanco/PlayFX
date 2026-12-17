@@ -4,7 +4,7 @@ import Network
 /// Watches the Mac's network while a stream runs. The stream's sockets stay bound to the network they
 /// started on, so when the Mac moves to another one (Wi-Fi ↔ Ethernet, another Wi-Fi, back online after
 /// a drop) the stream is dead even before it times out; the host reconnects right away instead.
-final class NetworkWatch: @unchecked Sendable {
+public final class NetworkWatch: @unchecked Sendable {
     /// What matters about the network for a stream: whether it's usable, and through which interface.
     struct Summary: Equatable {
         var online: Bool
@@ -12,7 +12,7 @@ final class NetworkWatch: @unchecked Sendable {
         var primary: String?
     }
 
-    enum Change: Equatable {
+    public enum Change: Equatable, Sendable {
         /// The Mac is online again, or on a different network: reconnect.
         case changed
         /// The network went away: nothing to do until it's back.
@@ -32,7 +32,7 @@ final class NetworkWatch: @unchecked Sendable {
     private var last: Summary?
 
     /// `onChange` runs on a background queue; the first report (the network at start) isn't a change.
-    init(onChange: @escaping (Change) -> Void) {
+    public init(onChange: @escaping (Change) -> Void) {
         monitor.pathUpdateHandler = { [weak self] path in
             guard let self else { return }
             let summary = Summary(online: path.status == .satisfied,

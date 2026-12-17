@@ -61,6 +61,7 @@ public enum PeerWifi {
 
     /// Runs an AppleScript (`osascript -e`); returns its exit status and error output. Replaced in tests.
     nonisolated(unsafe) static var runAppleScript: (String) -> (status: Int32, error: String) = { script in
+        #if os(macOS)
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
         process.arguments = ["-e", script]
@@ -71,6 +72,9 @@ public enum PeerWifi {
         process.waitUntilExit()
         let text = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         return (process.terminationStatus, text)
+        #else
+        return (-1, "Not available on this platform") // no AppleScript or helper outside macOS
+        #endif
     }
 
     /// Whether the interface is up; nil when there is none. Replaced in tests.

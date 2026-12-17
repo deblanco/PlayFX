@@ -1,5 +1,7 @@
 import AVFoundation
+#if os(macOS)
 import CoreAudio
+#endif
 import os
 
 /// Plays interleaved Int16 PCM pushed from the engine's Opus decoder with low latency.
@@ -136,6 +138,7 @@ struct OutputDevices {
     /// Points the engine's output unit at `device`, pausing the engine around it.
     let setDevice: (_ engine: AVAudioEngine, _ device: AudioDeviceID) -> OSStatus
 
+    #if os(macOS)
     static let coreAudio = OutputDevices(
         systemDefault: {
             var address = defaultOutputAddress
@@ -169,6 +172,10 @@ struct OutputDevices {
         AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice, mScope: kAudioObjectPropertyScopeGlobal,
                                    mElement: kAudioObjectPropertyElementMain)
     }
+    #else
+    /// iOS: the output follows the system's route (AVAudioSession), which the app can't point at a device.
+    static let coreAudio = OutputDevices(systemDefault: { 0 }, watchDefault: { _ in {} }, setDevice: { _, _ in noErr })
+    #endif
 }
 
 /// Interleaved Float ring buffer behind AudioPlayer: prebuffers before starting, bounds latency by

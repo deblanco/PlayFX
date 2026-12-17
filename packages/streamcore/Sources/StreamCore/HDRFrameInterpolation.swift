@@ -1,7 +1,9 @@
 import CObjCCatch
 import CoreVideo
 import Metal
+#if canImport(MetalFX)
 import MetalFX
+#endif
 
 /// Frame interpolation for HDR streams. VideoToolbox's low-latency frame interpolation (`FrameInterpolator`, the SDR
 /// engine) takes 8-bit 4:2:0 video-range frames only, and HDR10 streams decode to 10-bit (`x420`, BT.2020, PQ). MetalFX's
@@ -21,8 +23,12 @@ final class HDRFrameInterpolator: MiddleFrameMaker {
     /// Whether this Mac and OS can run it: macOS 26 and a GPU MetalFX's frame interpolator supports, and not a virtual
     /// machine (`STREAMCORE_SIMULATE_VM=1` makes a real Mac answer like one, as CI's do).
     static let isAvailable: Bool = {
+        #if canImport(MetalFX)
         guard #available(macOS 26.0, iOS 26.0, *), !isVirtualMachine, let device = MTLCreateSystemDefaultDevice() else { return false }
         return MTLFXFrameInterpolatorDescriptor.supportsDevice(device)
+        #else
+        return false
+        #endif
     }()
 
     /// The most points per pair (see `InBetween.steps`): MetalFX makes the midpoint only.
@@ -323,10 +329,13 @@ protocol MidpointEncoder: AnyObject {
 
 /// MetalFX's maker for a frame size (macOS 26+), nil where it can't run.
 func makeMetalFXMidpoint(device: MTLDevice, width: Int, height: Int) -> MidpointEncoder? {
+    #if canImport(MetalFX)
     if #available(macOS 26.0, iOS 26.0, *) { return MetalFXMidpoint(device: device, width: width, height: height) }
+    #endif
     return nil
 }
 
+#if canImport(MetalFX)
 /// MetalFX's frame interpolator with no motion given: a zero motion field and a flat depth, at 1/16 of the frame (the
 /// field's size barely matters when it's empty), cleared at each fresh start; MetalFX estimates the motion itself.
 /// The camera values are placeholders it needs set (there's no camera). See docs/FRAME_INTERPOLATION.md, "HDR".
@@ -399,3 +408,4 @@ final class MetalFXMidpoint: MidpointEncoder {
         return playfx_catch { self.interpolator.encode(commandBuffer: cb) }.map { .threw($0) } ?? .done
     }
 }
+#endif
