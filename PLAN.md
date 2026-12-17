@@ -3,7 +3,11 @@
 Roadmap and gap list for **PlayFX** — a macOS PS5 (and PS4) Remote Play client.
 Status legend: ✅ done · 🔶 partial · ❌ not started.
 
-Last updated 2026-12-16, after **RIFE as a choice of frame-interpolation engine**: Settings → Picture → Interpolation
+Last updated 2026-12-17, after **the comparison videos in the README**: the modes video and VideoToolbox vs RIFE,
+as 1080p120 H.264 MP4s under 10 MB each (`docs/videos`, from the 4K120 masters of 500 and 379 MB) with 720 px
+20 fps animated WebP previews (`docs/images`, about 5 MB each), since GitHub doesn't play a video kept in the
+repository; the README also describes the interpolation engine choice. Before that, **RIFE as a choice of
+frame-interpolation engine**: Settings → Picture → Interpolation
 engine, VideoToolbox (default) or RIFE (Practical-RIFE 4.25 in Core ML on the GPU, ×2, models bundled), stepping down
 in size and going back to VideoToolbox when this Mac can't keep up, with the reason in Settings and the stats line
 (StreamCore 553 tests, 92.3% / 90.0%; 89.8% / 88.1% in VM mode; TS 437, 98.0% lines). Before that, **the console

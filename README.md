@@ -107,6 +107,13 @@ PlayFX asks for as much as the console will send, then cleans up, upscales and s
 the GPU. Picture settings apply to the next frame. Stream settings apply on the next connection; the HUD
 offers **Reconnect** when one changes.
 
+[![Every picture mode on a real PS5 stream of GTA VI, split screen: upscaling, clean-up, ML super-resolution and
+frame generation](docs/images/playfx-modes.webp)](docs/videos/playfx-modes.mp4)
+
+*Every picture mode on a real PS5 stream (GTA VI), recorded over Remote Play and drawn by PlayFX's own renderer:
+the stream as it arrives on the left, the mode on the right. The preview is 20 fps;
+[the video](docs/videos/playfx-modes.mp4) is 1080p at 120 fps, where frame generation shows.*
+
 ![The Settings sheet over a live stream in Split view: the stream as it arrives on the left, with the
 picture steps on the right](docs/images/settings-split.jpg)
 
@@ -198,9 +205,21 @@ synthetic HDR frames.
   Engine (MetalFX's frame interpolator for HDR streams), on their own queue, so a refresh never waits for one. It
   works at a smaller size when the stream's own is too slow, blends still areas (HUDs, subtitles) back
   from the real frames, and skips scene cuts.
+- **Interpolation engine** (Settings → Picture): VideoToolbox (the default) or **RIFE**, a neural network
+  (Practical-RIFE 4.25 in Core ML on the GPU) with sharper in-between images, one per frame. It's heavy: on
+  older or less powerful Macs it adds delay and makes its images at a lower resolution, and when it still
+  can't keep up, PlayFX switches back to VideoToolbox and says why. Best for 30 fps games on a recent Pro or
+  Max chip. HDR streams keep MetalFX.
 - Measured on a 30 fps clip with jitter: 57–59 images shown a second. The cost is latency: the display
   runs about 40–45 ms behind the stream clock, because an in-between image can't exist before the next
   real frame. For fast games, 60 fps without interpolation feels more responsive.
+
+[![VideoToolbox and RIFE making the in-between images from the same 30 fps footage, split
+screen](docs/images/videotoolbox-vs-rife.webp)](docs/videos/videotoolbox-vs-rife.mp4)
+
+*VideoToolbox (left) and RIFE (right) making in-between images from the same 30 real frames a second, drawn
+offline at ×4 for the comparison (in the app RIFE makes one image per frame). The preview is 20 fps;
+[the video](docs/videos/videotoolbox-vs-rife.mp4) is 1080p at 120 fps.*
 
 How it works, the research behind it and every measurement:
 [docs/FRAME_INTERPOLATION.md](docs/FRAME_INTERPOLATION.md).
