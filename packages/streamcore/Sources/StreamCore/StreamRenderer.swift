@@ -1,6 +1,8 @@
 import CoreVideo
 import Metal
+#if canImport(MetalFX)
 import MetalFX
+#endif
 import MetalKit
 import QuartzCore
 import os
@@ -266,7 +268,11 @@ public final class StreamRenderer: NSObject, MTKViewDelegate {
     /// The input after deblock/deband (same size); only used while either is on.
     private var cleanTexture: MTLTexture?
     private let cleanupPipeline: MTLComputePipelineState
+    #if canImport(MetalFX)
     private var scaler: MTLFXSpatialScaler?
+    #else
+    private var scaler: AnyObject? // no MetalFX (iOS Simulator): bilinear only
+    #endif
     private var scalerOutput: MTLTexture?
 
     public convenience init?(inputWidth: Int = 1280, inputHeight: Int = 720) {
@@ -341,7 +347,11 @@ public final class StreamRenderer: NSObject, MTKViewDelegate {
         self.sampler = sampler
         self.inputTexture = input
         self.view = view
+        #if canImport(MetalFX)
         self.metalFXSupported = MTLFXSpatialScalerDescriptor.supportsDevice(device)
+        #else
+        self.metalFXSupported = false
+        #endif
         sdrInterpolationSupported = interpolation.sdr
         hdrInterpolationSupported = interpolation.hdr
         rifeSupported = rife && interpolation.sdr
@@ -380,8 +390,13 @@ public final class StreamRenderer: NSObject, MTKViewDelegate {
     /// sRGB (BT.709 primaries) when color-managed; nil leaves the output in the display's space. HDR is
     /// always linear BT.2020 with extended range (1.0 = SDR white), which macOS maps to the display's EDR.
     private func applyColorSpace() {
-        view.colorspace = hdrActive ? CGColorSpace(name: CGColorSpace.extendedLinearITUR_2020)
+        let space = hdrActive ? CGColorSpace(name: CGColorSpace.extendedLinearITUR_2020)
             : params.accurateColor ? CGColorSpace(name: CGColorSpace.sRGB) : nil
+        #if os(macOS)
+        view.colorspace = space
+        #else
+        (view.layer as? CAMetalLayer)?.colorspace = space
+        #endif
     }
 
     /// Switches between SDR (8-bit) and HDR (16-bit float, EDR) output. Only between draws: the drawable's
@@ -710,6 +725,7 @@ public final class StreamRenderer: NSObject, MTKViewDelegate {
               let cb = queue.makeCommandBuffer() else { return }
         drawnItem = nil
         encode(cb, pass: pass, drawableSize: view.drawableSize)
+        #if !targetEnvironment(simulator) // the Simulator's drawables don't report presentation
         if let item = drawnItem {
             drawable.addPresentedHandler { [displayTime, presented] shown in
                 let onScreen = presented.withLock {
@@ -720,6 +736,7 @@ public final class StreamRenderer: NSObject, MTKViewDelegate {
                 displayTime.withLock { $0 = Self.smoothed($0, (shown.presentedTime - item.arrival) * 1000) }
             }
         }
+        #endif
         cb.present(drawable)
         cb.commit()
     }
@@ -769,6 +786,7 @@ public final class StreamRenderer: NSObject, MTKViewDelegate {
         let params = self.params
         let source = encodeCleanup(cb, params) ?? inputTexture
         var upscaled: MTLTexture?
+        #if canImport(MetalFX)
         if params.upscaler == .metalFX, metalFXSupported,
            let (scaler, output) = scaler(outputWidth: Int(target.width), outputHeight: Int(target.height)) {
             scaler.colorTexture = source
@@ -776,6 +794,7 @@ public final class StreamRenderer: NSObject, MTKViewDelegate {
             scaler.encode(commandBuffer: cb)
             upscaled = output
         }
+        #endif
         activeMode = upscaled == nil ? .bilinear : .metalFX
         let upscale = Self.upscaleState(selected: params.upscaler, supported: metalFXSupported, ran: upscaled != nil,
                                         source: (inputTexture.width, inputTexture.height), target: target.size)
@@ -1096,6 +1115,7 @@ public final class StreamRenderer: NSObject, MTKViewDelegate {
                       width: w, height: h)
     }
 
+    #if canImport(MetalFX)
     /// Returns a spatial scaler for input → output, rebuilding it when sizes change.
     /// Nil when the output isn't larger than the input (nothing to upscale).
     private func scaler(outputWidth: Int, outputHeight: Int) -> (MTLFXSpatialScaler, MTLTexture)? {
@@ -1127,6 +1147,7 @@ public final class StreamRenderer: NSObject, MTKViewDelegate {
         scalerOutput = output
         return (newScaler, output)
     }
+    #endif
 
     private static func makeInputTexture(_ device: MTLDevice, _ width: Int, _ height: Int,
                                          _ format: MTLPixelFormat = .rgba8Unorm) -> MTLTexture? {

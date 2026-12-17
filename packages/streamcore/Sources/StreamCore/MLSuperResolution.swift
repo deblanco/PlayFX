@@ -36,9 +36,11 @@ final class MLSuperResolution {
     /// Whether this OS and Mac can run it at all.
     static var isAvailable: Bool {
         // Not in a virtual machine: VideoToolbox reports it supported there, but it never runs.
+        #if !targetEnvironment(simulator)
         if #available(macOS 26.0, iOS 26.0, *) {
             return !isVirtualMachine && VTLowLatencySuperResolutionScalerConfiguration.isSupported
         }
+        #endif
         return false
     }
 
@@ -117,6 +119,9 @@ final class MLSuperResolution {
     /// size and screen, or the processor failed on it (the caller then uses `frame` as is; a fresh processor
     /// starts with the next frame).
     func upscale(_ frame: CVPixelBuffer, target: CGSize) -> CVPixelBuffer? {
+        #if targetEnvironment(simulator)
+        return nil // no VideoToolbox ML in the Simulator
+        #else
         guard #available(macOS 26.0, iOS 26.0, *), available,
               CVPixelBufferGetPixelFormatType(frame) == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange else { return nil }
         guard !health.isOff else { end(); return nil }
@@ -167,11 +172,15 @@ final class MLSuperResolution {
         // Keep the colorimetry so the NV12 conversion still reads the stream's matrix and siting.
         if let output { CVBufferPropagateAttachments(frame, output) }
         return output
+        #endif
     }
 
     /// A processor per tile, started; `.threw` when one raised an exception, `.failed` when this can't run.
     @available(macOS 26.0, iOS 26.0, *)
     private func start(_ tiling: MLTiling, factor: Float, frame: CVPixelBuffer, proven: Bool) -> ProcessorOutcome {
+        #if targetEnvironment(simulator)
+        return .failed("not in the Simulator")
+        #else
         let config = VTLowLatencySuperResolutionScalerConfiguration(frameWidth: tiling.width, frameHeight: tiling.height,
                                                                     scaleFactor: factor)
         for _ in tiling.tiles {
@@ -197,6 +206,7 @@ final class MLSuperResolution {
         }
         if commandQueue == nil { commandQueue = device?.makeCommandQueue() }
         return tilePool != nil && outputPool != nil && textureCache != nil && commandQueue != nil ? .done : .failed("no Metal")
+        #endif
     }
 
     /// Runs the model on `sources` (a tile each, or the whole frame) into new buffers from `pool`, one after the other
@@ -204,6 +214,9 @@ final class MLSuperResolution {
     /// is retired, so the next frame starts fresh ones (or, when fresh ones keep erring at a size that never worked, the
     /// frame's size isn't asked for again: see `ProcessorSizes`).
     private func process(_ sources: [CVPixelBuffer], pts: CMTime) -> [CVPixelBuffer]? {
+        #if targetEnvironment(simulator)
+        return nil // no VideoToolbox ML in the Simulator
+        #else
         guard #available(macOS 26.0, iOS 26.0, *), sources.count == sessions.count, let key, let pool else { return nil }
         var outputs: [CVPixelBuffer] = []
         var parameters: [VTLowLatencySuperResolutionScalerParameters] = []
@@ -235,6 +248,7 @@ final class MLSuperResolution {
         }
         sizes.worked(config)
         return outputs
+        #endif
     }
 
     private static func configKey(_ width: Int, _ height: Int, _ factor: Float) -> String { "\(width)x\(height)x\(factor)" }
@@ -342,13 +356,21 @@ struct MLScalerModel {
 
     static let videoToolbox = MLScalerModel(
         scaleFactors: { width, height in
+            #if targetEnvironment(simulator)
+            return []
+            #else
             guard #available(macOS 26.0, iOS 26.0, *) else { return [] }
             return VTLowLatencySuperResolutionScalerConfiguration.__supportedScaleFactors(forFrameWidth: width, frameHeight: height)
                 .map(\.floatValue)
+            #endif
         },
         outputAttributes: { width, height, factor in
+            #if targetEnvironment(simulator)
+            return [:]
+            #else
             guard #available(macOS 26.0, iOS 26.0, *) else { return [:] }
             return VTLowLatencySuperResolutionScalerConfiguration(frameWidth: width, frameHeight: height, scaleFactor: factor)
                 .destinationPixelBufferAttributes
+            #endif
         })
 }

@@ -1,5 +1,7 @@
 import Foundation
+#if os(macOS)
 import IOKit.hid
+#endif
 import os
 
 // Real DualSense haptics for a pad on Bluetooth. On USB the pad is a 4-channel sound device (see
@@ -225,6 +227,7 @@ struct BluetoothPad: Equatable, @unchecked Sendable {
 
     /// The first DualSense (054C:0CE6) on Bluetooth, if any. Thin: needs a real pad.
     static func find() -> BluetoothPad? {
+        #if os(macOS)
         let manager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
         IOHIDManagerSetDeviceMatching(manager, [
             kIOHIDVendorIDKey: 0x054c, kIOHIDProductIDKey: 0x0ce6, kIOHIDTransportKey: "Bluetooth",
@@ -233,9 +236,13 @@ struct BluetoothPad: Equatable, @unchecked Sendable {
         let name = IOHIDDeviceGetProperty(device, kIOHIDProductKey as CFString) as? String ?? "DualSense"
         let location = IOHIDDeviceGetProperty(device, kIOHIDLocationIDKey as CFString) as? Int ?? 0
         return BluetoothPad(name: name, id: location, device: device)
+        #else
+        return nil // no HID access on iOS
+        #endif
     }
 }
 
+#if os(macOS)
 /// Writes haptics reports to a pad on Bluetooth every 10.7 ms, on a thread of its own (the write call returns
 /// long before the pad plays the report, so it gives nothing to pace by). Thin: needs a real pad.
 final class BluetoothHapticsSender: DualSenseHaptics.Output, @unchecked Sendable {
@@ -285,3 +292,4 @@ final class BluetoothHapticsSender: DualSenseHaptics.Output, @unchecked Sendable
         queue.clear()
     }
 }
+#endif

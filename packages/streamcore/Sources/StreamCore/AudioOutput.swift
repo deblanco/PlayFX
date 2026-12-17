@@ -1,5 +1,7 @@
 import AudioToolbox
+#if os(macOS)
 import CoreAudio
+#endif
 import Foundation
 import os
 
@@ -29,6 +31,7 @@ public struct AudioOutput: Codable, Equatable, Sendable {
 
     /// The Mac's audio outputs (devices with output streams), by name.
     public static func devices() -> [Device] {
+        #if os(macOS)
         var size: UInt32 = 0
         var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices,
                                                  mScope: kAudioObjectPropertyScopeGlobal,
@@ -43,10 +46,14 @@ public struct AudioOutput: Codable, Equatable, Sendable {
                   let name = string(id, kAudioObjectPropertyName) else { return nil }
             return Device(uid: uid, name: name)
         }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        #else
+        return [] // iOS routes sound itself (AVAudioSession): no device to pick here
+        #endif
     }
 
     /// The device for a UID, if it's connected.
     static func deviceID(uid: String) -> AudioDeviceID? {
+        #if os(macOS)
         var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyTranslateUIDToDevice,
                                                  mScope: kAudioObjectPropertyScopeGlobal,
                                                  mElement: kAudioObjectPropertyElementMain)
@@ -58,8 +65,12 @@ public struct AudioOutput: Codable, Equatable, Sendable {
                                        UInt32(MemoryLayout<CFString>.size), uidPtr, &size, &id)
         }
         return status == noErr && id != 0 ? id : nil
+        #else
+        return nil
+        #endif
     }
 
+    #if os(macOS)
     private static func hasOutput(_ id: AudioDeviceID) -> Bool {
         var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreams,
                                                  mScope: kAudioObjectPropertyScopeOutput,
@@ -76,4 +87,5 @@ public struct AudioOutput: Codable, Equatable, Sendable {
         guard AudioObjectGetPropertyData(id, &address, 0, nil, &size, &value) == noErr, let value else { return nil }
         return value.takeRetainedValue() as String
     }
+    #endif
 }

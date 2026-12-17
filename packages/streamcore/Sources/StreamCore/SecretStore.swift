@@ -65,7 +65,7 @@ public final class FileSecretStore: SecretStore {
         } else if let path = ProcessInfo.processInfo.environment["PSRP_SECRET_FILE"], !path.isEmpty {
             self.url = URL(fileURLWithPath: path)
         } else {
-            self.url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/psrp/playfx-secrets.json")
+            self.url = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".config/psrp/playfx-secrets.json")
         }
     }
 

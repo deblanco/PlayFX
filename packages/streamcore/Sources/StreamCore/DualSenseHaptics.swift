@@ -44,15 +44,29 @@ final class DualSenseHaptics: @unchecked Sendable {
     protocol Output: AnyObject { func stop() }
 
     /// The Mac's sound output devices (replaced in tests; none in a test run, see `PadHardware`).
-    nonisolated(unsafe) static var devices: () -> [Device] = { PadHardware.allowed ? HapticsDevices.all() : [] }
+    nonisolated(unsafe) static var devices: () -> [Device] = {
+        #if os(macOS)
+        PadHardware.allowed ? HapticsDevices.all() : []
+        #else
+        [] // the pad's sound device isn't reachable on iOS
+        #endif
+    }
     /// Opens an output playing `buffer` on the device (replaced in tests).
     nonisolated(unsafe) static var open: (Device, HapticsBuffer) -> Output? = { device, buffer in
+        #if os(macOS)
         HapticsOutputUnit(device: device, buffer: buffer)
+        #else
+        nil
+        #endif
     }
     /// A DualSense on Bluetooth, and a sender of the queue's audio to it (replaced in tests).
     nonisolated(unsafe) static var bluetoothPad: () -> BluetoothPad? = { PadHardware.allowed ? BluetoothPad.find() : nil }
     nonisolated(unsafe) static var openBluetooth: (BluetoothPad, BluetoothHapticsQueue) -> Output? = { pad, queue in
+        #if os(macOS)
         BluetoothHapticsSender(pad: pad, queue: queue)
+        #else
+        nil
+        #endif
     }
     /// How often the devices are looked at again: a pad plugged in, or unplugged, mid-stream.
     static let recheckInterval: TimeInterval = 2
@@ -296,6 +310,7 @@ final class HapticsBuffer: @unchecked Sendable {
     }
 }
 
+#if os(macOS)
 /// The Mac's sound output devices, with their output channel counts.
 enum HapticsDevices {
     static func all() -> [DualSenseHaptics.Device] {
@@ -414,3 +429,4 @@ private func renderHaptics(_ refCon: UnsafeMutableRawPointer, _ flags: UnsafeMut
         .render(frames: Int(frames), into: UnsafeMutableAudioBufferListPointer(data))
     return noErr
 }
+#endif

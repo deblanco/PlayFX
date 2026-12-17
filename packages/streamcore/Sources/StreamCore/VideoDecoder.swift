@@ -162,7 +162,11 @@ public final class VideoDecoder {
             kCVPixelBufferMetalCompatibilityKey: true,
             kCVPixelBufferIOSurfacePropertiesKey: [:] as [CFString: Any],
         ]
+        #if os(macOS)
         let spec: [CFString: Any] = [kVTVideoDecoderSpecification_EnableHardwareAcceleratedVideoDecoder: true]
+        #else
+        let spec: [CFString: Any] = [:] // iOS decodes H.264/HEVC in hardware already
+        #endif
         var newSession: VTDecompressionSession?
         let s = VTDecompressionSessionCreate(allocator: nil, formatDescription: newFormat,
                                              decoderSpecification: spec as CFDictionary,
