@@ -11,7 +11,10 @@ adaptive triggers, touchpad and motion.
 > PlayFX is an independent project. It is not affiliated with, endorsed by or sponsored by Sony
 > Interactive Entertainment. "PlayStation", "PS5" and "DualSense" are trademarks of their owners.
 
-![PlayFX streaming a PS5 game, with the stats line and the controls at the top](docs/images/stream.jpg)
+https://github.com/user-attachments/assets/99600999-ddac-4b61-9144-82bcd9c27de7
+
+*Every picture mode on a real PS5 stream (GTA VI), recorded over Remote Play and drawn by PlayFX's own renderer:
+the stream as it arrives on the left, the mode on the right (1440p, 120 fps).*
 
 **[Download the latest release](https://github.com/deblanco/PlayFX/releases/latest)** (signed and notarized,
 Apple silicon, macOS 13 or later). Website: [deblanco.github.io/PlayFX](https://deblanco.github.io/PlayFX/).
@@ -106,13 +109,6 @@ The console sends at most 1080p, so most of the picture's quality is decided bef
 PlayFX asks for as much as the console will send, then cleans up, upscales and sharpens each frame on
 the GPU. Picture settings apply to the next frame. Stream settings apply on the next connection; the HUD
 offers **Reconnect** when one changes.
-
-[![Every picture mode on a real PS5 stream of GTA VI, split screen: upscaling, clean-up, ML super-resolution and
-frame generation](docs/images/playfx-modes.webp)](docs/videos/playfx-modes.mp4)
-
-*Every picture mode on a real PS5 stream (GTA VI), recorded over Remote Play and drawn by PlayFX's own renderer:
-the stream as it arrives on the left, the mode on the right. The preview is 20 fps;
-[the video](docs/videos/playfx-modes.mp4) is 1080p at 120 fps, where frame generation shows.*
 
 ![The Settings sheet over a live stream in Split view: the stream as it arrives on the left, with the
 picture steps on the right](docs/images/settings-split.jpg)
@@ -214,12 +210,10 @@ synthetic HDR frames.
   runs about 40–45 ms behind the stream clock, because an in-between image can't exist before the next
   real frame. For fast games, 60 fps without interpolation feels more responsive.
 
-[![VideoToolbox and RIFE making the in-between images from the same 30 fps footage, split
-screen](docs/images/videotoolbox-vs-rife.webp)](docs/videos/videotoolbox-vs-rife.mp4)
+https://github.com/user-attachments/assets/57e172e1-493f-43f3-b7ef-972b60131292
 
 *VideoToolbox (left) and RIFE (right) making in-between images from the same 30 real frames a second, drawn
-offline at ×4 for the comparison (in the app RIFE makes one image per frame). The preview is 20 fps;
-[the video](docs/videos/videotoolbox-vs-rife.mp4) is 1080p at 120 fps.*
+offline at ×4 for the comparison (in the app RIFE makes one image per frame); 1440p, 120 fps.*
 
 How it works, the research behind it and every measurement:
 [docs/FRAME_INTERPOLATION.md](docs/FRAME_INTERPOLATION.md).
