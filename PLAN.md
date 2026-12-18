@@ -8,7 +8,7 @@ release keeps its dSYM (StreamCore's Swift included) for symbolicating crash rep
 reports repo's upload script; never on the GitHub release (release script 72 checks). Before that, **anonymous crash and error reports**: crashes (from macOS's .ips files), error-level
 log entries and reports sent by hand from Settings › Diagnostics go, scrubbed, to a Cloudflare Worker (private repo
 playfx-reports) that keeps them 30 days and posts them to the team's Discord; asked each time unless "Send reports
-automatically" is on (TS 474 tests, Rust 122, 93.7% lines). Before that, **errors that mean a bug, at error level, in StreamCore and PlayFXProtocol**: expected
+automatically" is on (TS 474 tests, Rust 123, 93.7% lines). Before that, **errors that mean a bug, at error level, in StreamCore and PlayFXProtocol**: expected
 conditions (a wrong PIN, PSN refusing a sign-in, a video processor restarting) log as warnings, and what the console
 sent that doesn't parse, a decoder or renderer that can't be made, or a broken invariant log as errors, once per
 session, for the coming error reports (PlayFXProtocol 911 tests, StreamCore 556). Before that, **the site for Mac, iPad and iPhone, with the App Store pages**: the home page scrolls now, opening on the picture-modes video, then VideoToolbox vs RIFE, the Split view with the features, and what each device adds; `support/`, `privacy/` and `terms/` are the URLs for App Store Connect (no test counts changed). Before that, **the Discord community link**: the README, the help page and a **Discord**
@@ -883,7 +883,8 @@ Work items:
     incident, crashReporterKey, user ID, boot/sleep UUIDs or paths) and a scrubbed log tail and errors: home folder and
     user name, IPv4/IPv6, MACs and 12-hex IDs, e-mails, `.local` host names, the Mac's name, and every console name and
     ID PlayFX has seen (kept across sessions). Within the Worker's field limits and 512 KiB. Send posts exactly the
-    previewed bytes.
+    previewed bytes. Names over 256 characters are ignored, and when the names are too many for one pattern each is
+    matched in turn, so a bogus console reply can't stop the scrubber (from the security review).
   - **UI**: Settings › Diagnostics has the switch and **Send report…** (a description, the full preview, Send); after
     a crash, a "PlayFX quit unexpectedly" dialog shows each pending report in full (never during a stream). With the
     switch on, crashes and queued errors go in the background, errors at most every 5 minutes; a report the Worker

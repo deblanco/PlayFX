@@ -340,19 +340,73 @@ static LOCAL_HOST: LazyLock<Regex> =
 /// the home folder, the user's and the Mac's names, addresses, e-mail, `.local` host names, credentials and every
 /// string the UI knows is personal. Idempotent: scrubbing scrubbed text changes nothing.
 pub struct Scrubber {
-    /// The names to take out, as one case-insensitive pattern (none: nothing to take out).
-    names: Option<Regex>,
+    /// The names to take out (none: nothing to take out).
+    names: Option<Names>,
+}
+
+/// The longest name taken out: console names are short, and a longer one (a bogus reply) isn't worth a pattern.
+pub const MAX_NAME: usize = 256;
+
+/// The names to take out: one case-insensitive pattern, or, if that pattern can't be built (too big), each name
+/// in turn, ignoring ASCII case.
+enum Names {
+    Pattern(Regex),
+    Each(Vec<String>),
+}
+
+impl Names {
+    fn new(names: Vec<String>, size_limit: usize) -> Self {
+        let pattern = names.iter().map(|n| regex::escape(n)).collect::<Vec<_>>().join("|");
+        match regex::RegexBuilder::new(&pattern).case_insensitive(true).size_limit(size_limit).build() {
+            Ok(pattern) => Self::Pattern(pattern),
+            Err(_) => Self::Each(names),
+        }
+    }
+
+    fn replace_all(&self, text: &str, with: &str) -> String {
+        match self {
+            Self::Pattern(pattern) => pattern.replace_all(text, with).into_owned(),
+            Self::Each(names) => names.iter().fold(text.to_string(), |text, name| replace_ascii_case(&text, name, with)),
+        }
+    }
+}
+
+/// `text` with every `name` in it, whatever its ASCII case, replaced by `with`.
+fn replace_ascii_case(text: &str, name: &str, with: &str) -> String {
+    let (bytes, needle) = (text.as_bytes(), name.as_bytes());
+    let mut out = String::with_capacity(text.len());
+    let (mut start, mut at) = (0, 0);
+    while at + needle.len() <= bytes.len() {
+        if text.is_char_boundary(at) && bytes[at..at + needle.len()].eq_ignore_ascii_case(needle) {
+            out.push_str(&text[start..at]);
+            out.push_str(with);
+            at += needle.len();
+            start = at;
+        } else {
+            at += 1;
+        }
+    }
+    out.push_str(&text[start..]);
+    out
 }
 
 impl Scrubber {
     /// `names`: the Mac's own (user, full name, host names) and the UI's `redact` list; under 3 characters ignored.
+    /// Over `MAX_NAME` characters ignored.
     pub fn new<S: AsRef<str>>(names: impl IntoIterator<Item = S>) -> Self {
-        let mut names: Vec<String> =
-            names.into_iter().map(|n| n.as_ref().trim().to_string()).filter(|n| n.chars().count() >= 3).collect();
+        Self::with_size_limit(names, 64 << 20)
+    }
+
+    /// `new`, with the name pattern's compiled size limit (past it, names are matched one by one).
+    pub fn with_size_limit<S: AsRef<str>>(names: impl IntoIterator<Item = S>, size_limit: usize) -> Self {
+        let mut names: Vec<String> = names
+            .into_iter()
+            .map(|n| n.as_ref().trim().to_string())
+            .filter(|n| (3..=MAX_NAME).contains(&n.chars().count()))
+            .collect();
         names.sort_by_key(|n| std::cmp::Reverse(n.len()));
         names.dedup();
-        let pattern = names.iter().map(|n| regex::escape(n)).collect::<Vec<_>>().join("|");
-        Self { names: (!names.is_empty()).then(|| re(&format!("(?i){pattern}"))) }
+        Self { names: (!names.is_empty()).then(|| Names::new(names, size_limit)) }
     }
 
     pub fn scrub(&self, text: &str) -> String {
@@ -379,7 +433,7 @@ impl Scrubber {
         text = outside_placeholders(&text, |part| EMAIL.replace_all(part, "<email>").into_owned());
         text = outside_placeholders(&text, |part| LOCAL_HOST.replace_all(part, "<host>").into_owned());
         if let Some(names) = &self.names {
-            text = outside_placeholders(&text, |part| names.replace_all(part, REDACTED).into_owned());
+            text = outside_placeholders(&text, |part| names.replace_all(part, REDACTED));
         }
         text = outside_placeholders(&text, |part| MAC.replace_all(part, "<mac>").into_owned());
         text = outside_placeholders(&text, |part| {
@@ -1292,7 +1346,7 @@ impl Reports {
     pub fn remember<S: AsRef<str>>(&self, names: &[S]) {
         let mut known = lock(&self.known);
         let mut added = false;
-        for name in names.iter().map(|n| n.as_ref().trim()).filter(|n| n.chars().count() >= 3) {
+        for name in names.iter().map(|n| n.as_ref().trim()).filter(|n| (3..=MAX_NAME).contains(&n.chars().count())) {
             match known.iter().position(|k| k == name) {
                 // Seen again: now the most recent.
                 Some(at) => {

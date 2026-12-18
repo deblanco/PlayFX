@@ -1336,3 +1336,19 @@ pub(super) fn managed(app: &tauri::App<tauri::test::MockRuntime>) -> impl Drop {
     app.manage(ReportsHandle(f.reports));
     f.dir
 }
+
+/// Names too many or too long for one pattern never stop the scrubber: past the pattern's size limit each name is
+/// matched in turn (ASCII case ignored), and a name over MAX_NAME characters (a bogus console reply) is left out.
+#[test]
+fn names_past_the_pattern_limit_are_still_taken_out() {
+    let many: Vec<String> = (0..1000).map(|i| format!("{i:03}-{}", "x".repeat(250))).collect();
+    let line = format!("found {} and Living Room", many[999]);
+    for s in [Scrubber::new(many.iter().chain([&"Living Room".to_string()])), Scrubber::with_size_limit(many.iter().chain([&"Living Room".to_string()]), 1)] {
+        assert_eq!(s.scrub(&line), "found <redacted> and <redacted>");
+        assert_eq!(s.scrub("LIVING ROOM, living room"), "<redacted>, <redacted>");
+    }
+    let tiny = Scrubber::with_size_limit(["Café PS5", "Living Room"], 1);
+    assert_eq!(tiny.scrub("café ps5 in the living ROOM"), "<redacted> in the <redacted>");
+    let long = "y".repeat(MAX_NAME + 1);
+    assert_eq!(Scrubber::new([long.as_str()]).scrub(&long), long);
+}
