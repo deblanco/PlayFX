@@ -40,6 +40,7 @@ fn main() {
         "set_detailed_logs",
         "open_logs_folder",
         "open_help",
+        "open_community",
         "open_local_network_settings",
         "diagnostics",
         "app_info",

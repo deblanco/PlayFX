@@ -309,6 +309,7 @@ describe("CoreLive", () => {
         set_detailed_logs: Effect.succeed(null),
         open_logs_folder: Effect.succeed(null),
         open_help: Effect.succeed(null),
+        open_community: Effect.succeed(null),
         open_local_network_settings: Effect.succeed(null),
         diagnostics: Effect.succeed(report),
         app_info: Effect.succeed(info),
@@ -318,6 +319,7 @@ describe("CoreLive", () => {
         yield* core.setDetailedLogs(true)
         yield* core.openLogsFolder
         yield* core.openHelp
+        yield* core.openCommunity
         yield* core.openLocalNetworkSettings
         expect(yield* core.diagnostics).toEqual(report)
         expect(yield* core.appInfo).toEqual(info)

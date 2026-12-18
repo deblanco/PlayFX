@@ -375,8 +375,9 @@ Open **Settings › Diagnostics**:
   200 lines of the log) to paste into a bug report.
 - **Open logs folder** shows the log in Finder (`~/Library/Logs/dev.deblanco.playfx`).
 - **Help** opens this page.
+- **Discord** opens the PlayFX community on Discord.
 
-Report a bug or ask a question at
+Report a bug or ask a question on [the PlayFX Discord](https://discord.gg/yuSgts6Exx) or at
 [github.com/deblanco/PlayFX/issues](https://github.com/deblanco/PlayFX/issues).
 
 ## Updating PlayFX
@@ -417,4 +418,5 @@ Applications again, replacing the old one. Your consoles, sign-in and settings a
 - [Network](NETWORK.md): what makes a stream stutter on the network, and what PlayFX does about it.
 - [Frame interpolation](FRAME_INTERPOLATION.md): how it works and what was measured.
 - [Releases](https://github.com/deblanco/PlayFX/releases): the latest version.
+- [Discord](https://discord.gg/yuSgts6Exx): the PlayFX community, for news, questions and bug reports.
 - [Issues](https://github.com/deblanco/PlayFX/issues): bug reports and questions.

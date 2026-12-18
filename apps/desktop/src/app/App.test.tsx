@@ -806,6 +806,10 @@ describe("settings", () => {
     await waitFor(() => {
       expect(core.counts.openHelp).toBe(1)
     })
+    await userEvent.click(sheet.getByRole("button", { name: "Discord" }))
+    await waitFor(() => {
+      expect(core.counts.openCommunity).toBe(1)
+    })
     expect(sheet.getByText(/All rights reserved\. It isn't affiliated with Sony/)).toBeInTheDocument()
     expect(sheet.getByText(/THIRD_PARTY_LICENSES/)).toBeInTheDocument()
     expect(sheet.queryByRole("button", { name: "Source code" })).not.toBeInTheDocument()

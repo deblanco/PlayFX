@@ -6,6 +6,7 @@ import {
   ClipboardCopy,
   FolderOpen,
   ImageIcon,
+  MessagesSquare,
   Radio,
   RotateCcw,
   Save,
@@ -713,7 +714,13 @@ const DiagnosticsPanel = ({ settings, set }: { readonly settings: Settings; read
         <Button variant="ghost" size="sm" onClick={() => { run(actions.openHelp) }}>
           <CircleQuestionMark /> Help
         </Button>
+        <Button variant="ghost" size="sm" onClick={() => { run(actions.openCommunity) }}>
+          <MessagesSquare /> Discord
+        </Button>
       </div>
+      <p className="text-xs text-muted-foreground">
+        News, questions and bug reports: the PlayFX community on Discord.
+      </p>
       <p className="text-xs text-muted-foreground">
         Logs never contain your PlayStation sign-in, pairing keys or account ID.
       </p>

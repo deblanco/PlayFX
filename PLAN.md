@@ -3,7 +3,9 @@
 Roadmap and gap list for **PlayFX** — a macOS PS5 (and PS4) Remote Play client.
 Status legend: ✅ done · 🔶 partial · ❌ not started.
 
-Last updated 2026-12-17, after **the comparison videos in the README**: the modes video (at the top, in place
+Last updated 2026-12-18, after **the Discord community link**: the README, the help page and a **Discord**
+button in Settings › Diagnostics point at the PlayFX Discord (TS 437 tests, Rust 74). Before that, 2026-12-17,
+**the comparison videos in the README**: the modes video (at the top, in place
 of the screenshot) and VideoToolbox vs RIFE, as 1440p120 H.264 (about 92 MB each, from 4K120 masters of 500 and
 379 MB) uploaded as GitHub attachments, the only way a README plays a video inline; the README also describes the
 interpolation engine choice. Before that, **RIFE as a choice of
@@ -854,6 +856,11 @@ Work items:
   Source code). The README links it under Install. Checked by unit tests (App: both buttons; Rust: the command
   through the real ACL; a test fails when the page's keyboard table drifts from `keyboard.ts`). Keep the page in
   step with the UI's wording when that changes.
+- ✅ **Discord community link** (2026-12-18, requested): https://discord.gg/yuSgts6Exx, for news, questions and bug
+  reports. The README names it under the download link, docs/HELP.md under "Logs and bug reports" and "More help",
+  and Settings › Diagnostics has a **Discord** button next to Help (a new `open_community` command with a fixed URL,
+  like `open_help`). Checked by unit tests (App: the button; core: the command; Rust: the command through the real
+  ACL opens the invite). Left: a look at the button in the app.
 
 ### Out of scope: other platforms
 

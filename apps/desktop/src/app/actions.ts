@@ -467,6 +467,8 @@ export const openLogsFolder: Effect.Effect<void, CoreError, Core> = Effect.flatM
 
 export const openHelp: Effect.Effect<void, CoreError, Core> = Effect.flatMap(Core, (core) => core.openHelp)
 
+export const openCommunity: Effect.Effect<void, CoreError, Core> = Effect.flatMap(Core, (core) => core.openCommunity)
+
 /** Opens the Local Network privacy settings; if it can't, says where they are. */
 export const openLocalNetworkSettings: Effect.Effect<void, CoreError, Core> = Effect.flatMap(Core, (core) =>
   core.openLocalNetworkSettings.pipe(

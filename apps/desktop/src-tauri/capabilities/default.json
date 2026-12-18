@@ -41,6 +41,7 @@
     "allow-set-detailed-logs",
     "allow-open-logs-folder",
     "allow-open-help",
+    "allow-open-community",
     "allow-open-local-network-settings",
     "allow-diagnostics",
     "allow-app-info",

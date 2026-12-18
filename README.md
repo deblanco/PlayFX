@@ -18,6 +18,7 @@ the stream as it arrives on the left, the mode on the right (1440p, 120 fps).*
 
 **[Download the latest release](https://github.com/deblanco/PlayFX/releases/latest)** (signed and notarized,
 Apple silicon, macOS 13 or later). Website: [deblanco.github.io/PlayFX](https://deblanco.github.io/PlayFX/).
+Community: [the PlayFX Discord](https://discord.gg/yuSgts6Exx), for news, questions and bug reports.
 
 ## Features
 
