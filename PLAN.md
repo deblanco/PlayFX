@@ -877,6 +877,9 @@ submodule and links StreamCore directly (no C bridge). StreamCore builds for iOS
 - *Mac Catalyst* builds too (the iOS app's GPU test on Apple silicon): reduce-motion reads `UIAccessibility` there
   (`os(macOS)`, not `canImport(AppKit)`), and `AudioPlayer` imports CoreAudio. A Catalyst run against a PS5 on an M2 Pro
   showed ML super-resolution, MetalFX (720p stream) and RIFE frame interpolation on through the iOS code paths.
+- *ML upscaling never overshoots the screen*: `MLSuperResolution.scaleFactor` takes the largest factor whose output
+  fits the drawable, and none when no factor does (it used to fall back to the smallest). On a 12.9" iPad (2732×1537
+  picture) a 1080p stream went ×1.5 to 2880×1620 and was scaled back down; now ML sits out and MetalFX enlarges it.
 
 ### P4 — build, distribution, compliance
 

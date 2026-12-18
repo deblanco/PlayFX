@@ -15,10 +15,12 @@ import Testing
                                               target: CGSize(width: 1600, height: 900)) == 1.5)
     }
 
-    @Test func fallsBackOrDeclines() {
-        // Nothing fits but it's still an upscale: the smallest factor.
+    @Test func declinesWhenNothingFits() {
+        // Still an upscale, but every factor overshoots (1080p ×1.5 on a 2732×1537 iPad picture): no ML.
         #expect(MLSuperResolution.scaleFactor(supported: [1.5, 2], width: 1280, height: 720,
-                                              target: CGSize(width: 1400, height: 800)) == 1.5)
+                                              target: CGSize(width: 1400, height: 800)) == nil)
+        #expect(MLSuperResolution.scaleFactor(supported: [1.5], width: 1920, height: 1080,
+                                              target: CGSize(width: 2732, height: 1537)) == nil)
         // Not upscaling at all, or no factors: no ML.
         #expect(MLSuperResolution.scaleFactor(supported: [1.5], width: 1280, height: 720,
                                               target: CGSize(width: 1280, height: 720)) == nil)
