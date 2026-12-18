@@ -196,12 +196,17 @@ extension Serial {
 
         @Test func registerRoutesLogs() {
             let logs = LockedLines()
-            Log.configure(detailed: true) { entry in if entry.area == .console { logs.append(entry.message) } }
+            Log.configure(detailed: true) { entry in if entry.area == .console { logs.append("\(entry.level.name) \(entry.message)") } }
             defer { Log.configure(detailed: false, sink: nil) }
+            // A console that hangs up is a warning; an answer that isn't HTTP is an error (a report).
             let console = FakeConsole(target: .ps5v1, pin: Vector.pin) { _ in .close }
             defer { console.stop() }
             _ = failure(console)
-            #expect(logs.lines.contains { $0.hasPrefix("Pairing with 127.0.0.1 failed") })
+            #expect(logs.lines.contains { $0.hasPrefix("warning Pairing with 127.0.0.1 failed") })
+            let garbage = FakeConsole(target: .ps5v1, pin: Vector.pin) { _ in .raw(Array("not http\r\n\r\n".utf8)) }
+            defer { garbage.stop() }
+            _ = failure(garbage)
+            #expect(logs.lines.contains { $0.hasPrefix("error Pairing with 127.0.0.1 failed") && $0.contains("invalidResponse") })
         }
 
         @Test func wakeSendsTheWakePacketOnLoopback() {

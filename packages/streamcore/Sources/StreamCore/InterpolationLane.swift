@@ -107,7 +107,10 @@ final class InterpolationLane {
               let chroma = library.makeFunction(name: "blendStaticChroma").flatMap({ try? device.makeComputePipelineState(function: $0) }),
               let sLuma = library.makeFunction(name: "scaleLuma").flatMap({ try? device.makeComputePipelineState(function: $0) }),
               let sChroma = library.makeFunction(name: "scaleChroma").flatMap({ try? device.makeComputePipelineState(function: $0) })
-        else { return nil }
+        else {
+            Log.error(.renderer, "Frame interpolation lane: its command queue or shaders can't be made on \(device.name)")
+            return nil
+        }
         scaleLuma = sLuma
         scaleChroma = sChroma
         self.device = device

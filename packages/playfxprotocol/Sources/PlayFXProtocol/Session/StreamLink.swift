@@ -71,6 +71,8 @@ final class StreamLink: TakionDelegate, CongestionSource, @unchecked Sendable {
     private var lastPlayer: UInt8?
     private var seenVideoCodec: UInt8?
     private var seenPadLength: Int?
+    /// A message that didn't parse has been reported (once a session).
+    private var parseFailureLogged = false
 
     // Shared (statsLock).
     private let statsLock = UnfairLock()
@@ -295,17 +297,29 @@ final class StreamLink: TakionDelegate, CongestionSource, @unchecked Sendable {
             guard dataType == StreamInbound.DataType.protobuf else { return }
             handleHandshake(Array(message))
         case .awaitingStreamInfo:
-            guard let inbound = try? StreamInbound.parse(dataType: dataType, body: Array(message)) else { return }
+            guard let inbound = parse(dataType: dataType, message) else { return }
             switch inbound {
             case .message(.streamInfo(let info)): applyStreamInfo(info)
             case .message(.disconnect(let disconnect)): failStart(remoteDisconnect: disconnect.reason)
             default: break
             }
         case .running:
-            guard let inbound = try? StreamInbound.parse(dataType: dataType, body: Array(message)) else { return }
+            guard let inbound = parse(dataType: dataType, message) else { return }
             handleRunning(inbound)
         case .finished:
             break
+        }
+    }
+
+    /// The message, or nil when it doesn't parse (dropped; the first of a session is logged).
+    private func parse(dataType: UInt8, _ message: UnsafeRawBufferPointer) -> StreamInbound? {
+        do { return try StreamInbound.parse(dataType: dataType, body: Array(message)) } catch {
+            if !parseFailureLogged {
+                parseFailureLogged = true
+                ProtocolLog.error("stream: a message from the console doesn't parse (\(message.count) bytes: \(error)); "
+                    + "it and any others like it this session are dropped")
+            }
+            return nil
         }
     }
 
@@ -367,6 +381,7 @@ final class StreamLink: TakionDelegate, CongestionSource, @unchecked Sendable {
     private func handleHandshake(_ bytes: [UInt8]) {
         let event: StreamHandshakeEvent
         do { event = try handshake.receive(bytes) } catch {
+            if Self.isUnusableReply(error) { ProtocolLog.error("stream handshake: the console's HelloReply is unusable (\(error))") }
             failStart(.stream(StreamEndReason(code: .streamFailed), detail: "HelloReply rejected: \(error)"))
             return
         }
@@ -387,9 +402,21 @@ final class StreamLink: TakionDelegate, CongestionSource, @unchecked Sendable {
         }
     }
 
+    /// Whether a handshake error means the HelloReply didn't parse or held something unusable, rather than the
+    /// console refusing (version, key, signature) or the handshake being over.
+    static func isUnusableReply(_ error: any Error) -> Bool {
+        switch error as? StreamHandshakeError {
+        case .malformed?, .missingPublicKey?, .publicKeyTooLong?, .missingSignature?, .signatureTooLong?,
+             .invalidPublicKey?, .ecdhFailed?, .badHandshakeKey?:
+            true
+        default: false
+        }
+    }
+
     /// Section 6.6 and 6.7: the profiles and audio header to the AV layer, then the three answers.
     private func applyStreamInfo(_ info: StreamInfoMessage) {
         guard let audioHeader = info.parsedAudioHeader else {
+            ProtocolLog.error("stream handshake: the console's audio header is \(info.audioHeader.count) bytes, not 14")
             failStart(.stream(StreamEndReason(code: .streamFailed), detail: "the audio header is not 14 bytes"))
             return
         }

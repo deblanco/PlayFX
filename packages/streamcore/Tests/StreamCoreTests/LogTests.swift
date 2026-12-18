@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+@testable import PlayFXProtocol
 @testable import StreamCore
 
 @Suite struct LogRedactionTests {
@@ -39,6 +40,14 @@ extension Serial {
             Log.configure(detailed: true) { seen.append("\($0.level.name) \($0.message)") }
             Log.debug(.session, "now visible")
             #expect(seen.lines.last == "debug now visible")
+        }
+
+        @Test func playFXProtocolProblemsComeInAsErrors() {
+            let seen = LockedLines()
+            Log.configure(detailed: false) { seen.append("\($0.level.name) \($0.area.rawValue) \($0.message)") }
+            defer { Log.configure(detailed: false, sink: nil) }
+            ProtocolLog.error("ctrl ended: invalid session ID")
+            #expect(seen.lines.contains("error session PlayFXProtocol: ctrl ended: invalid session ID"))
         }
     }
 }

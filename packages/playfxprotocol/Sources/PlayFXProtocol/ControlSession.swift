@@ -268,6 +268,8 @@ public final class ControlSession: @unchecked Sendable {
     private var remoteCounter: UInt64 = 0
     private var heartbeats = 0
     private var sessionIDReceived = false
+    /// Known types that arrived with a payload that doesn't fit, each reported once.
+    private var malformedTypes = Set<UInt16>()
     private var keyboardSequence: UInt32 = 0
     private var startContinuation: CheckedContinuation<Void, Error>?
     private let connectTimer = Deadline()
@@ -677,6 +679,9 @@ public final class ControlSession: @unchecked Sendable {
         case .keyboardTextChanged(let sequence, let text):
             emit(.keyboardTextChanged(sequence: sequence, text: text))
         case .unknown(let type, let bytes):
+            if CtrlInbound.isMalformed(type: type, payload: bytes), malformedTypes.insert(type).inserted {
+                ProtocolLog.error(String(format: "ctrl: a message of type 0x%04x doesn't fit its layout (%d bytes)", type, bytes.count))
+            }
             emit(.notice(type: type, payload: bytes))
         }
     }
@@ -769,6 +774,10 @@ public final class ControlSession: @unchecked Sendable {
         }
         update { $0.running = false; $0.pinPending = false }
         if wasActive, let reason {
+            switch reason {
+            case .loginPINAfterSessionID, .invalidSessionID, .frameTooLarge, .protocolError: ProtocolLog.error("ctrl ended: \(reason)")
+            default: break
+            }
             update { $0.ended = reason }
             emit(.ended(reason))
         }

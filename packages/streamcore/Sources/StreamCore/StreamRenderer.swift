@@ -282,16 +282,19 @@ public final class StreamRenderer: NSObject, MTKViewDelegate {
           engines: (sdr: (() -> MiddleFrameMaker)?, hdr: (() -> MiddleFrameMaker)?) = (nil, nil),
           rife: Bool = RIFEInterpolator.isAvailable, rifeEngine: (() -> MiddleFrameMaker)? = nil,
           rifeHealth: VideoProcessorHealth = RIFEInterpolator.health) {
-        guard let device = MTLCreateSystemDefaultDevice(),
-              let queue = device.makeCommandQueue(),
-              let library = try? device.makeLibrary(source: shaderSource, options: nil),
+        guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { return nil }
+        // Our shaders not compiling on a Mac that has Metal is a bug in them.
+        guard let library = try? device.makeLibrary(source: shaderSource, options: nil),
               let kernel = library.makeFunction(name: "testPattern"),
               let patternPipeline = try? device.makeComputePipelineState(function: kernel),
               let nv12Kernel = library.makeFunction(name: "nv12ToRGB"),
               let nv12Pipeline = try? device.makeComputePipelineState(function: nv12Kernel),
               let cleanupKernel = library.makeFunction(name: "cleanup"),
               let cleanupPipeline = try? device.makeComputePipelineState(function: cleanupKernel)
-        else { return nil }
+        else {
+            Log.error(.renderer, "Renderer: the shaders don't compile or link on \(device.name)")
+            return nil
+        }
         var cache: CVMetalTextureCache?
         guard CVMetalTextureCacheCreate(nil, nil, device, nil, &cache) == kCVReturnSuccess, let textureCache = cache
         else { return nil }
@@ -315,7 +318,10 @@ public final class StreamRenderer: NSObject, MTKViewDelegate {
                   let sharpen = make("sharpenFragment") else { return nil }
             return Pipelines(present: present, divider: divider, sharpen: sharpen)
         }
-        guard let sdrPipelines = pipelines(.bgra8Unorm), let hdrPipelines = pipelines(.rgba16Float) else { return nil }
+        guard let sdrPipelines = pipelines(.bgra8Unorm), let hdrPipelines = pipelines(.rgba16Float) else {
+            Log.error(.renderer, "Renderer: the render pipelines can't be made on \(device.name)")
+            return nil
+        }
 
         let sd = MTLSamplerDescriptor()
         sd.minFilter = .linear

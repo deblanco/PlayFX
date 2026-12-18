@@ -3,7 +3,10 @@
 Roadmap and gap list for **PlayFX** — a macOS PS5 (and PS4) Remote Play client.
 Status legend: ✅ done · 🔶 partial · ❌ not started.
 
-Last updated 2026-12-18, after **the site for Mac, iPad and iPhone, with the App Store pages**: the home page scrolls now, opening on the picture-modes video, then VideoToolbox vs RIFE, the Split view with the features, and what each device adds; `support/`, `privacy/` and `terms/` are the URLs for App Store Connect (no test counts changed). Before that, **the Discord community link**: the README, the help page and a **Discord**
+Last updated 2026-12-18, after **errors that mean a bug, at error level, in StreamCore and PlayFXProtocol**: expected
+conditions (a wrong PIN, PSN refusing a sign-in, a video processor restarting) log as warnings, and what the console
+sent that doesn't parse, a decoder or renderer that can't be made, or a broken invariant log as errors, once per
+session, for the coming error reports (PlayFXProtocol 911 tests, StreamCore 556). Before that, **the site for Mac, iPad and iPhone, with the App Store pages**: the home page scrolls now, opening on the picture-modes video, then VideoToolbox vs RIFE, the Split view with the features, and what each device adds; `support/`, `privacy/` and `terms/` are the URLs for App Store Connect (no test counts changed). Before that, **the Discord community link**: the README, the help page and a **Discord**
 button in Settings › Diagnostics point at the PlayFX Discord (TS 437 tests, Rust 74). Before that, 2026-12-17,
 **the comparison videos in the README**: the modes video (at the top, in place
 of the screenshot) and VideoToolbox vs RIFE, as 1440p120 H.264 (about 92 MB each, from 4K120 masters of 500 and
@@ -861,6 +864,17 @@ Work items:
   and Settings › Diagnostics has a **Discord** button next to Help (a new `open_community` command with a fixed URL,
   like `open_help`). Checked by unit tests (App: the button; core: the command; Rust: the command through the real
   ACL opens the invite). Left: a look at the button in the app.
+- ✅ **Error level means a bug, in the Swift packages** (2026-12-18, for the anonymous reports): every error-level
+  entry will become a report, so StreamCore's and PlayFXProtocol's levels were sorted. Down to warning: PSN refusing a
+  sign-in or a token refresh, a pairing that failed for a wrong PIN, an unreachable console or a refusal, frame
+  interpolation and ML upscaling restarting their sessions. At error (each once per session, per decoder or per
+  message type, so a bad stream doesn't flood): a console audio header PlayFX can't decode, libopus refusing a packet,
+  VideoToolbox unable to make a decoder for the stream's format, shaders or pipelines that don't build on this GPU,
+  pairing replies that don't parse. PlayFXProtocol had no log: `ProtocolLog` is a sink StreamCore's `Log.configure`
+  sets, and stream messages that don't parse, an unusable HelloReply, a 14-byte audio header that isn't, ctrl messages
+  that don't fit their layout, ctrl ending on a protocol error and session setup crypto/response failures now log as
+  `PlayFXProtocol: …`. Unit and loopback tests for every site (PlayFXProtocol 911 tests, 97.5% lines; StreamCore 556,
+  91.8% lines / 89.3% in VM mode). Left: a normal console session, to see it logs no errors.
 
 ### Out of scope: other platforms
 

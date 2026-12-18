@@ -1,5 +1,6 @@
 import Foundation
 import os
+import PlayFXProtocol
 
 /// StreamCore's log: levels and areas, secrets scrubbed before anything leaves this file. Every entry
 /// goes to the system log (Console.app, subsystem "playfx") and to the configured sink — the
@@ -35,9 +36,11 @@ public enum Log {
     private static let config = OSAllocatedUnfairLock(initialState: Config())
     private static let system = os.Logger(subsystem: "playfx", category: "streamcore")
 
-    /// `detailed` adds debug entries. `sink` gets every kept entry.
+    /// `detailed` adds debug entries. `sink` gets every kept entry. PlayFXProtocol's problems (what the console sent
+    /// that doesn't parse, states that shouldn't happen) come in here as errors.
     public static func configure(detailed: Bool, sink: Sink?) {
         config.withLock { $0 = Config(minimum: detailed ? .debug : .info, sink: sink) }
+        ProtocolLog.setSink { Log.error(.session, "PlayFXProtocol: \($0)") }
     }
 
     public static func debug(_ area: Area, _ message: @autoclosure () -> String) { write(.debug, area, message()) }

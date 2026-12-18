@@ -177,6 +177,9 @@ public final class StreamSession: @unchecked Sendable {
         } catch let error as SessionError {
             if error == .cancelled { throw StreamStartError.cancelled }
             let stage: StreamStartError.Stage = lock.withLock { shared.initDone } ? .ctrl : .sessionInit
+            // Over the internet `invalidInput` also stands for an RUDP receive failure (a network problem).
+            let fault = error == .invalidResponse || error == .cryptoFailure || (error == .invalidInput && internet == nil)
+            if fault { ProtocolLog.error("session \(stage == .ctrl ? "ctrl" : "init") failed: \(error)") }
             throw StreamStartError.session(error, stage: stage)
         }
         adopt(ctrl)

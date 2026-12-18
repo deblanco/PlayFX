@@ -54,6 +54,27 @@ extension Serial {
             h.engine.stop()
         }
 
+        @Test func audioTheEngineCantDecodeIsLoggedAsAnErrorOnceASession() async throws {
+            let errors = LockedLines()
+            Log.configure(detailed: false) { if $0.level == .error { errors.append($0.message) } }
+            defer { Log.configure(detailed: false, sink: nil) }
+            let h = try PlayFXHarness()
+            h.console.streams = false
+            #expect(await h.connect())
+            #expect(await waitUntil { h.sink.state.withLock { $0.audioFormats.count } == 1 })
+            let session = try #require(h.librarySession.withLock { $0 })
+            let junk: [UInt8] = [0x03, 0]   // not a packet libopus accepts
+            for frame in UInt16(1)...2 {
+                junk.withUnsafeBytes { h.engine.handle(.audioPacket(.packet(frameIndex: frame, opus: $0)), session) }
+            }
+            h.engine.handle(.audioHeader(AudioHeader(channels: 6, bitsPerSample: 16, sampleRate: 48000, frameSize: 480)), session)
+            #expect(errors.lines == [
+                "PlayFX engine: libopus refused an audio packet of 2 bytes; it and any others like it this session are dropped",
+                "PlayFX engine: can't decode the console's audio (6 ch, 48000 Hz)",
+            ])
+            h.engine.stop()
+        }
+
         // MARK: Haptics
 
         @Test func hapticsTurnIntoRumbleWhenNoPadPlaysThem() async throws {

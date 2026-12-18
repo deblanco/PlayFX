@@ -10,6 +10,8 @@ final class PlayFXReceiveState {
     /// The next frame must carry the parameter sets (the first one, and the first after a resolution switch).
     var parameterSetsDue = false
     var keyFrameRequested = false
+    /// An Opus packet libopus refused has been logged (once a session).
+    var audioDecodeFailureLogged = false
     var rumble = PlayFXHapticRumble()
     private var joined: UnsafeMutableRawPointer?
     private var joinedCapacity = 0
@@ -84,7 +86,7 @@ extension PlayFXEngine {
     private func audioHeader(_ header: AudioHeader) {
         guard let playback = PlayFXOpusPlayback(header) else {
             av.playback = nil
-            return Log.warning(.session, "PlayFX engine: can't decode the console's audio (\(header.channels) ch, \(header.sampleRate) Hz)")
+            return Log.error(.session, "PlayFX engine: can't decode the console's audio (\(header.channels) ch, \(header.sampleRate) Hz)")
         }
         av.playback = playback
         toSink { $0.handleAudioFormat(channels: playback.channels, sampleRate: playback.sampleRate) }
@@ -96,7 +98,13 @@ extension PlayFXEngine {
         guard let playback = av.playback else { return }
         let decoded: (samples: UnsafePointer<Int16>, frames: Int)?
         switch event {
-        case .packet(_, let opus): decoded = playback.decode(opus)
+        case .packet(_, let opus):
+            decoded = playback.decode(opus)
+            if decoded == nil, !opus.isEmpty, !av.audioDecodeFailureLogged {
+                av.audioDecodeFailureLogged = true
+                Log.error(.session, "PlayFX engine: libopus refused an audio packet of \(opus.count) bytes; "
+                    + "it and any others like it this session are dropped")
+            }
         case .lost: decoded = playback.conceal()
         case .skipped:
             playback.reset()

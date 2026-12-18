@@ -141,7 +141,7 @@ public final class PSNAccount {
     public func signIn(code: String) async throws -> String {
         let reply = try await PSNAuth.json(PSNAuth.tokenRequest(code: code))
         guard let tokens = PSNTokens(reply: reply, now: now()) else {
-            Log.error(.psn, "Sign-in refused by PSN: \(PSNAuth.describe(reply))")
+            Log.warning(.psn, "Sign-in refused by PSN: \(PSNAuth.describe(reply))")
             throw PSNAuth.failure(reply)
         }
         let id = try await PSNAuth.accountId(accessToken: tokens.accessToken)
@@ -181,7 +181,7 @@ public final class PSNAccount {
                 Log.warning(.psn, "PSN couldn't refresh the token right now: \(PSNAuth.describe(reply))")
                 throw ConsoleError.message("PlayStation Network didn't answer properly. Try again in a moment.")
             }
-            Log.error(.psn, "PSN refused the token refresh, signing out: \(PSNAuth.describe(reply))")
+            Log.warning(.psn, "PSN refused the token refresh, signing out: \(PSNAuth.describe(reply))")
             store.clear()
             throw PSNError.signInExpired
         }

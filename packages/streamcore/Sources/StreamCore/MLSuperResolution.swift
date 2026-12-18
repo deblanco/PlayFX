@@ -227,7 +227,8 @@ final class MLSuperResolution {
                     Log.warning(.renderer, "ML upscaling's first frame at \(key.width)x\(key.height) failed; trying fresh sessions")
                 }
             case .failed:
-                Log.error(.renderer, "ML upscaling failed; starting its sessions over")
+                // Recovered here; a feature that keeps failing turns itself off (`VideoProcessorHealth`), which is the error.
+                Log.warning(.renderer, "ML upscaling failed; starting its sessions over")
             }
             end()
             return nil

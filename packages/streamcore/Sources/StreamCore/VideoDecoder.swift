@@ -32,6 +32,8 @@ public final class VideoDecoder {
     private var session: VTDecompressionSession?
     private var format: CMVideoFormatDescription?
     private var parameterSets: [Data] = []
+    /// A decoder that couldn't be set up has been logged (once per decoder: it's retried with every key frame).
+    private var setupFailureLogged = false
 
     /// 10-bit output (HDR streams); otherwise 8-bit NV12.
     private let tenBit: Bool
@@ -143,7 +145,10 @@ public final class VideoDecoder {
                 allocator: nil, parameterSetCount: params.count, parameterSetPointers: ptrs,
                 parameterSetSizes: sizes, nalUnitHeaderLength: 4, extensions: nil, formatDescriptionOut: &newFormat)
         }
-        guard status == noErr, let newFormat else { return false }
+        guard status == noErr, let newFormat else {
+            setupFailed("the stream's parameter sets don't make a format description (status \(status))")
+            return false
+        }
 
         if let session {
             VTDecompressionSessionWaitForAsynchronousFrames(session) // the old size's frames first
@@ -163,12 +168,21 @@ public final class VideoDecoder {
                                              decoderSpecification: spec as CFDictionary,
                                              imageBufferAttributes: attrs as CFDictionary,
                                              outputCallback: nil, decompressionSessionOut: &newSession)
-        guard s == noErr, let newSession else { return false }
+        guard s == noErr, let newSession else {
+            setupFailed("VideoToolbox can't make a decoder for the stream's format (status \(s))")
+            return false
+        }
         VTSessionSetProperty(newSession, key: kVTDecompressionPropertyKey_RealTime, value: kCFBooleanTrue)
         session = newSession
         format = newFormat
         parameterSets = params
         return true
+    }
+
+    private func setupFailed(_ reason: String) {
+        guard !setupFailureLogged else { return }
+        setupFailureLogged = true
+        Log.error(.renderer, "Video decoder: \(reason); frames are dropped until a key frame's parameter sets work")
     }
 
     private func makeSampleBuffer(_ payload: Data, format: CMVideoFormatDescription) -> CMSampleBuffer? {

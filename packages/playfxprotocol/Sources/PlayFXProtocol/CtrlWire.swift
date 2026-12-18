@@ -157,6 +157,16 @@ enum CtrlInbound: Equatable {
         }
     }
 
+    /// Whether a message `decode` made `.unknown` is a known type whose payload doesn't fit its layout. A notice A
+    /// with a byte other than `00` or `01` is ignored by the spec (ctrl.md section 6.7), not malformed.
+    static func isMalformed(type: UInt16, payload: [UInt8]) -> Bool {
+        switch type {
+        case CtrlType.displayNoticeA: payload.isEmpty
+        case CtrlType.displayNoticeB, CtrlType.loginResult, CtrlType.keyboardOpened, CtrlType.keyboardTextChanged: true
+        default: false
+        }
+    }
+
     private static func text(in payload: [UInt8], lengthAt: Int, textAt: Int) -> String? {
         guard let length = payload.be32(at: lengthAt), payload.count >= textAt, payload.count - textAt >= Int(length)
         else { return nil }

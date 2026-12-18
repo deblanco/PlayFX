@@ -125,3 +125,19 @@ import Testing
         #expect(decoder.decodeMilliseconds > 0)
     }
 }
+
+extension Serial {
+    @Suite struct VideoDecoderLogTests {
+        @Test func parameterSetsThatDontMakeADecoderAreAnErrorOncePerDecoder() {
+            let errors = LockedLines()
+            Log.configure(detailed: false) { if $0.level == .error { errors.append($0.message) } }
+            defer { Log.configure(detailed: false, sink: nil) }
+            let decoder = VideoDecoder(codec: .h264)
+            let garbage: [UInt8] = [0, 0, 0, 1, 0x67, 0xFF, 0, 0, 0, 1, 0x68, 0xFF]
+            #expect(!garbage.withUnsafeBytes { decoder.decode($0) })
+            #expect(!garbage.withUnsafeBytes { decoder.decode($0) })
+            #expect(errors.lines.count == 1)
+            #expect(errors.lines.first?.hasPrefix("Video decoder: the stream's parameter sets don't make a format description") == true)
+        }
+    }
+}

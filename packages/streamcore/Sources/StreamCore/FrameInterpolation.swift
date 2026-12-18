@@ -121,8 +121,8 @@ public final class FrameInterpolator {
             return nil
         case .failed:
             // This pair gets no images; the next starts a fresh processor. One that raised an exception is never
-            // called again (see `GuardedProcessor`), and a feature that keeps failing turns itself off.
-            Log.error(.renderer, "Frame interpolation failed at \(w)x\(h); starting its session over")
+            // called again (see `GuardedProcessor`), and a feature that keeps failing turns itself off (that is the error).
+            Log.warning(.renderer, "Frame interpolation failed at \(w)x\(h); starting its session over")
             sessions.removeValue(forKey: steps)?.processor.retire()
             return nil
         }

@@ -107,7 +107,14 @@ public enum Console {
             result = try backend.register(address, ps5, Array(account), pinValue)
         } catch {
             let message = (error as? RegistrationError)?.userMessage(ps5: ps5) ?? error.localizedDescription
-            Log.error(.console, "Pairing with \(address) failed: \(message) (\(error))")
+            // A wrong PIN or a console out of reach is expected; an answer that doesn't parse, or input of ours that
+            // doesn't fit, is not.
+            let level: Log.Level
+            switch (error as? RegistrationError)?.kind {
+            case .invalidResponse?, .invalidData?, .invalidInput?: level = .error
+            default: level = .warning
+            }
+            Log.write(level, .console, "Pairing with \(address) failed: \(message) (\(error))")
             throw ConsoleError.message(message)
         }
         let paired = credentials(from: result, address: address, ps5: ps5, accountId: accountId)
