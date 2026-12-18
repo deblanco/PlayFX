@@ -2685,7 +2685,11 @@ dependencies = [
 name = "psrp-desktop"
 version = "0.2.4"
 dependencies = [
+ "libc",
  "log",
+ "regex",
+ "reqwest",
+ "rustls",
  "serde",
  "serde_json",
  "swift-rs",

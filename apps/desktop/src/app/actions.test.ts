@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "@effect/vitest"
-import { Effect, Fiber, Layer, Logger, Option } from "effect"
+import { Deferred, Effect, Fiber, Layer, Logger, Option } from "effect"
 import { TestClock } from "effect/testing"
 import { CoreError, StorageError } from "@/core/errors"
 import { KeyValueStore, Preferences, PreferencesLive } from "@/core/preferences"
@@ -7,7 +7,7 @@ import { defaultSettings, type PacingStats } from "@/core/schema"
 import { makeLogger } from "@/core/logging"
 import * as actions from "./actions"
 import { profileSettings } from "./profiles"
-import { accountId, credentials, fakeCore, pairedPs5, picture, prefsLayer, ps5, psnCredentials, psnPs5, status, type StoredPrefs } from "./testing"
+import { accountId, credentials, fakeCore, pairedPs5, picture, prefsLayer, ps5, psnCredentials, psnPs5, status, storedPrefs, type StoredPrefs } from "./testing"
 
 const setup = (core = fakeCore(), prefs: StoredPrefs = {}) => ({ core, layer: Layer.mergeAll(core.layer, prefsLayer(prefs)) })
 
@@ -147,6 +147,8 @@ describe("consoles", () => {
       const paired = yield* actions.pair(ps5, "12345678")
       expect(core.service.pair).toHaveBeenCalledWith({ console: ps5, accountId, pin: "12345678" })
       expect(paired["HOST1"]).toEqual(pairedPs5)
+      // Reports now scrub its name and IDs too.
+      expect(core.service.reportsConfigure).toHaveBeenLastCalledWith({ auto: false, redact: ["HOST1", "Living Room", "a1b2c3d4e5f6"] })
     }).pipe(Effect.provide(layer))
   })
 
@@ -168,6 +170,10 @@ describe("consoles", () => {
       expect(stages).toEqual(["linking", "registering"])
       // Discovery's host ID is the MAC in hex: the console merges with this pairing once it's found.
       expect(paired["F8461CA1B2C3"]).toEqual({ hostId: "F8461CA1B2C3", name: "Living Room", credentials: psnCredentials, psnDuid: "aa" })
+      expect(core.service.reportsConfigure).toHaveBeenLastCalledWith({
+        auto: false,
+        redact: ["F8461CA1B2C3", "Living Room", "aa", "f8:46:1c:a1:b2:c3"],
+      })
       // Found on the home network later: the scan fills in its address.
       core.state.discovered = [{ ...ps5, hostId: "F8461CA1B2C3" }]
       const { paired: after } = yield* actions.scan
@@ -212,10 +218,11 @@ describe("consoles", () => {
     }).pipe(Effect.provide(layer))
   })
 
-  it.effect("forgets a console", () => {
-    const { layer } = setup(fakeCore(), { paired: [pairedPs5] })
+  it.effect("forgets a console, telling reports the consoles left (the native side still scrubs it: it remembers every name)", () => {
+    const { core, layer } = setup(fakeCore(), { paired: [pairedPs5], settings: { ...defaultSettings, autoReports: true } })
     return Effect.gen(function* () {
       expect(yield* actions.forget("HOST1")).toEqual({})
+      expect(core.service.reportsConfigure).toHaveBeenLastCalledWith({ auto: true, redact: [] })
     }).pipe(Effect.provide(layer))
   })
 })
@@ -230,6 +237,58 @@ describe("settings", () => {
       expect(yield* actions.startup).toEqual({ settings: saved, capabilities: { metalfx: false, ml: false, interpolation: false, rife: false } })
       expect(core.service.setRenderParams).toHaveBeenCalledWith(picture({ upscaler: "bilinear", sharpness: 0.3, compare: false }))
       expect(core.service.setTouchpadTouches).toHaveBeenCalledWith(true)
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect("sets up reports at startup, then only when their switch changes", () => {
+    const { core, layer } = setup(fakeCore(), { paired: [pairedPs5], settings: { ...defaultSettings, autoReports: true } })
+    return Effect.gen(function* () {
+      const { settings } = yield* actions.startup
+      expect(core.service.reportsConfigure).toHaveBeenCalledWith({ auto: true, redact: ["HOST1", "Living Room", "a1b2c3d4e5f6"] })
+      yield* actions.changeSettings({ ...settings, sharpness: 1 })
+      expect(core.service.reportsConfigure).toHaveBeenCalledTimes(1)
+      yield* actions.changeSettings({ ...settings, sharpness: 1, autoReports: false })
+      expect(core.service.reportsConfigure).toHaveBeenCalledTimes(2)
+      expect(core.service.reportsConfigure).toHaveBeenLastCalledWith({ auto: false, redact: ["HOST1", "Living Room", "a1b2c3d4e5f6"] })
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect("turned on then off quickly, reports end off even when the first read of the paired consoles is slow", () =>
+    Effect.gen(function* () {
+      // The paired consoles come from the Keychain over IPC: here the first read is slow to come back.
+      const firstRead = yield* Deferred.make<boolean>()
+      const data = new Map(Object.entries(storedPrefs({ paired: [pairedPs5] })))
+      let consoleReads = 0
+      const store = Layer.succeed(KeyValueStore, {
+        get: (key) =>
+          Effect.suspend(() => {
+            if (key === "psrp.consoles") consoleReads += 1
+            const slow = key === "psrp.consoles" && consoleReads === 1
+            return Effect.andThen(slow ? Deferred.await(firstRead) : Effect.void, Effect.sync(() => Option.fromNullishOr(data.get(key))))
+          }),
+        set: (key, value) => Effect.sync(() => void data.set(key, value)),
+        remove: (key) => Effect.sync(() => void data.delete(key)),
+      })
+      const core = fakeCore()
+      yield* Effect.gen(function* () {
+        const on = yield* Effect.forkChild(actions.changeSettings({ ...defaultSettings, autoReports: true }))
+        yield* Effect.yieldNow
+        const off = yield* Effect.forkChild(actions.changeSettings({ ...defaultSettings, autoReports: false }))
+        yield* Effect.yieldNow
+        yield* Deferred.succeed(firstRead, true)
+        yield* Fiber.join(on)
+        yield* Fiber.join(off)
+        expect(core.service.reportsConfigure).toHaveBeenCalledTimes(2)
+        expect(core.service.reportsConfigure).toHaveBeenLastCalledWith({ auto: false, redact: ["HOST1", "Living Room", "a1b2c3d4e5f6"] })
+      }).pipe(Effect.provide(Layer.mergeAll(core.layer, PreferencesLive.pipe(Layer.provide(store)))))
+    }),
+  )
+
+  it.effect("starts up even when reports can't be set up", () => {
+    const failing = fakeCore({ reportsConfigure: () => Effect.fail(new CoreError({ command: "reports_configure", message: "no IPC" })) })
+    const { layer } = setup(failing)
+    return Effect.gen(function* () {
+      expect((yield* actions.startup).settings).toEqual(defaultSettings)
     }).pipe(Effect.provide(layer))
   })
 

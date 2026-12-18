@@ -377,7 +377,8 @@ fn ipc_rejects_missing_arguments() {
         "register_console", "wakeup", "start_stream", "set_login_pin", "set_render_params", "set_controller",
         "set_pointer_touch", "keyboard_set_text", "keyboard_done", "set_microphone", "secret_get", "secret_set",
         "secret_remove", "set_audio_output", "set_detailed_logs", "pair_psn", "set_touchpad_touches",
-        "update_check", "open_release_page", "update_set_playing",
+        "update_check", "open_release_page", "update_set_playing", "reports_configure", "report_preview", "report_send",
+        "report_dismiss",
     ] {
         let err = invoke(&app, cmd, json!({})).expect_err(cmd);
         assert!(err.as_str().is_some_and(|e| e.contains("missing required key")), "{cmd}: {err}");
@@ -457,6 +458,14 @@ fn ipc_reaches_every_command_with_the_uis_arguments() {
     ok("update_set_playing", json!({"playing": false}));
     ok("open_release_page", json!({"version": "0.9.0"}));
     assert!(super::OPENED.lock().expect("opened").contains(&"https://github.com/deblanco/PlayFX/releases/tag/v0.9.0".to_string()));
+    // The reports, on test folders with a fake sender (more in tests/reports.rs).
+    let _folders = super::reports::managed(&app);
+    ok("reports_configure", json!({"settings": {"auto": false, "redact": ["Living Room"]}}));
+    assert_eq!(ok("reports_pending", json!({})), json!({"crashes": [], "errors": 0}));
+    let shown = ok("report_preview", json!({"request": {"kind": "manual", "description": "froze"}}))["payload"].clone();
+    assert!(shown.is_string());
+    assert_eq!(ok("report_send", json!({"request": {"kind": "manual", "description": "froze"}, "payload": shown})), json!({"id": "id-1"}));
+    ok("report_dismiss", json!({"crashId": "PlayFX-2026-12-18-112233"}));
 }
 
 /// StreamCore's log entries land in the app's log under `streamcore::<area>`.

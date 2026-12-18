@@ -1,0 +1,1082 @@
+{"app_name":"PlayFX","timestamp":"2026-12-18 11:22:33.00 +0100","app_version":"0.2.4","slice_uuid":"5c1d2e3f-4a5b-6c7d-8e9f-0a1b2c3d4e5f","build_version":"0.2.4","platform":1,"bundleID":"dev.deblanco.playfx","share_with_app_devs":0,"is_first_party":0,"bug_type":"309","os_version":"macOS 27.2 (27C52)","roots_installed":0,"name":"PlayFX","incident_id":"FORBIDDEN-INCIDENT-0000-1111"}
+{
+  "uptime": 52000,
+  "procRole": "Foreground",
+  "version": 2,
+  "userID": 501,
+  "deployVersion": 210,
+  "modelCode": "Mac14,2",
+  "coalitionID": 4242,
+  "osVersion": {
+    "train": "macOS 27.2",
+    "build": "27C52",
+    "releaseType": "User"
+  },
+  "captureTime": "2026-12-18 11:22:33.5000 +0100",
+  "codeSigningMonitor": 1,
+  "incident": "FORBIDDEN-INCIDENT-0000-1111",
+  "pid": 4711,
+  "translated": false,
+  "cpuType": "ARM-64",
+  "roots_installed": 0,
+  "bug_type": "309",
+  "procLaunch": "2026-12-18 11:00:01.0000 +0100",
+  "procStartAbsTime": 1200000000,
+  "procExitAbsTime": 1300000000,
+  "procName": "psrp-desktop",
+  "procPath": "/Users/jappleseed/Applications/PlayFX.app/Contents/MacOS/psrp-desktop",
+  "bundleInfo": {
+    "CFBundleShortVersionString": "0.2.4",
+    "CFBundleVersion": "0.2.4",
+    "CFBundleIdentifier": "dev.deblanco.playfx"
+  },
+  "storeInfo": {
+    "deviceIdentifierForVendor": "FORBIDDEN-VENDOR-ID",
+    "thirdParty": true
+  },
+  "parentProc": "launchd",
+  "parentPid": 1,
+  "coalitionName": "FORBIDDEN-COALITION",
+  "crashReporterKey": "FORBIDDEN-CRK-KEY",
+  "appleIntelligenceStatus": {
+    "state": "available"
+  },
+  "wasUnlockedSinceBoot": 1,
+  "isLocked": 0,
+  "throttleTimeout": 2147483647,
+  "codeSigningID": "dev.deblanco.playfx",
+  "codeSigningTeamID": "ABCDE12345",
+  "bootSessionUUID": "FORBIDDEN-BOOT-SESSION",
+  "sleepWakeUUID": "FORBIDDEN-SLEEP-WAKE",
+  "wakeTime": 3600,
+  "sip": "enabled",
+  "vmRegionInfo": "0 is not in any region.  FORBIDDEN-VM-REGION",
+  "exception": {
+    "codes": "0x0000000000000001, 0x0000000000000000",
+    "rawCodes": [
+      1,
+      0
+    ],
+    "type": "EXC_BAD_ACCESS",
+    "signal": "SIGSEGV",
+    "subtype": "KERN_INVALID_ADDRESS at 0x0000000000000000"
+  },
+  "termination": {
+    "flags": 0,
+    "code": 11,
+    "namespace": "SIGNAL",
+    "indicator": "Segmentation fault: 11",
+    "byProc": "exc handler",
+    "byPid": 4711
+  },
+  "vmregioninfo": "FORBIDDEN-VM-REGION-2",
+  "asi": {
+    "libswiftCore.dylib": [
+      "Fatal error: unexpectedly found nil in /Users/jappleseed/src/StreamCore/Decoder.swift"
+    ]
+  },
+  "extMods": {
+    "caller": {
+      "thread_create": 0
+    },
+    "warnings": 0
+  },
+  "faultingThread": 4,
+  "threads": [
+    {
+      "id": 812345,
+      "queue": "com.apple.main-thread",
+      "frames": [
+        {
+          "imageOffset": 1715004,
+          "imageIndex": 0
+        },
+        {
+          "imageOffset": 1715012,
+          "imageIndex": 0
+        },
+        {
+          "imageOffset": 1715020,
+          "imageIndex": 0
+        },
+        {
+          "imageOffset": 1715028,
+          "imageIndex": 0
+        },
+        {
+          "imageOffset": 1715036,
+          "imageIndex": 0
+        },
+        {
+          "imageOffset": 1715044,
+          "symbol": "-[NSApplication run]",
+          "symbolLocation": 12,
+          "imageIndex": 1
+        },
+        {
+          "imageOffset": 1715052,
+          "imageIndex": 1
+        },
+        {
+          "imageOffset": 1715060,
+          "imageIndex": 1
+        },
+        {
+          "imageOffset": 1715068,
+          "imageIndex": 1
+        },
+        {
+          "imageOffset": 1715076,
+          "imageIndex": 1
+        },
+        {
+          "imageOffset": 1715084,
+          "imageIndex": 1
+        },
+        {
+          "imageOffset": 1715092,
+          "imageIndex": 1
+        },
+        {
+          "imageOffset": 1715100,
+          "imageIndex": 1
+        },
+        {
+          "imageOffset": 1715108,
+          "imageIndex": 1
+        },
+        {
+          "imageOffset": 1715116,
+          "imageIndex": 1
+        },
+        {
+          "imageOffset": 1715124,
+          "imageIndex": 1
+        },
+        {
+          "imageOffset": 1715132,
+          "imageIndex": 1
+        },
+        {
+          "imageOffset": 1715140,
+          "imageIndex": 1
+        },
+        {
+          "imageOffset": 1715148,
+          "imageIndex": 1
+        },
+        {
+          "imageOffset": 1715156,
+          "imageIndex": 1
+        },
+        {
+          "imageOffset": 1715164,
+          "imageIndex": 1
+        },
+        {
+          "imageOffset": 1715172,
+          "imageIndex": 1
+        },
+        {
+          "imageOffset": 1715180,
+          "imageIndex": 1
+        },
+        {
+          "imageOffset": 1715188,
+          "imageIndex": 1
+        },
+        {
+          "imageOffset": 1715196,
+          "imageIndex": 1
+        },
+        {
+          "imageOffset": 1715204,
+          "imageIndex": 1
+        },
+        {
+          "imageOffset": 1715212,
+          "imageIndex": 1
+        },
+        {
+          "imageOffset": 1715220,
+          "imageIndex": 1
+        },
+        {
+          "imageOffset": 1715228,
+          "imageIndex": 1
+        },
+        {
+          "imageOffset": 1715236,
+          "imageIndex": 1
+        }
+      ],
+      "threadState": {
+        "x": [
+          {
+            "value": 1
+          }
+        ],
+        "pc": {
+          "value": 4300000000
+        }
+      }
+    },
+    {
+      "id": 812346,
+      "name": "tokio-runtime-worker",
+      "frames": [
+        {
+          "imageOffset": 8192,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 8256,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 8320,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 8384,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 8448,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 8512,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 8576,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 8640,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 8704,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 8768,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 8832,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 8896,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 8960,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 9024,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 9088,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 9152,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 9216,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 9280,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 9344,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 9408,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 9472,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 9536,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 9600,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 9664,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 9728,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 9792,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 9856,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 9920,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 9984,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 10048,
+          "imageIndex": 2
+        }
+      ]
+    },
+    {
+      "id": 812347,
+      "name": "tokio-runtime-worker",
+      "frames": [
+        {
+          "imageOffset": 8192,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 8256,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 8320,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 8384,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 8448,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 8512,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 8576,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 8640,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 8704,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 8768,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 8832,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 8896,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 8960,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 9024,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 9088,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 9152,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 9216,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 9280,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 9344,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 9408,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 9472,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 9536,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 9600,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 9664,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 9728,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 9792,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 9856,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 9920,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 9984,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 10048,
+          "imageIndex": 2
+        }
+      ]
+    },
+    {
+      "id": 812348,
+      "name": "tokio-runtime-worker",
+      "frames": [
+        {
+          "imageOffset": 8192,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 8256,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 8320,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 8384,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 8448,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 8512,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 8576,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 8640,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 8704,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 8768,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 8832,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 8896,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 8960,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 9024,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 9088,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 9152,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 9216,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 9280,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 9344,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 9408,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 9472,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 9536,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 9600,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 9664,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 9728,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 9792,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 9856,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 9920,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 9984,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 10048,
+          "imageIndex": 2
+        }
+      ]
+    },
+    {
+      "triggered": true,
+      "id": 812400,
+      "name": "decode 10.0.0.7 on jappleseeds-macbook.local",
+      "queue": "streamcore.video",
+      "frames": [
+        {
+          "imageOffset": 1715004,
+          "imageIndex": 0
+        },
+        {
+          "imageOffset": 765424,
+          "imageIndex": 0
+        },
+        {
+          "imageOffset": 19472,
+          "symbol": "VTDecompressionSessionDecodeFrame",
+          "symbolLocation": 88,
+          "imageIndex": 3
+        },
+        {
+          "imageOffset": 36864,
+          "imageIndex": 0
+        },
+        {
+          "imageOffset": 36928,
+          "imageIndex": 0
+        },
+        {
+          "imageOffset": 36992,
+          "imageIndex": 0
+        },
+        {
+          "imageOffset": 37056,
+          "imageIndex": 0
+        },
+        {
+          "imageOffset": 37120,
+          "imageIndex": 0
+        },
+        {
+          "imageOffset": 37184,
+          "imageIndex": 0
+        },
+        {
+          "imageOffset": 37248,
+          "imageIndex": 0
+        },
+        {
+          "imageOffset": 37312,
+          "imageIndex": 0
+        },
+        {
+          "imageOffset": 37376,
+          "imageIndex": 0
+        },
+        {
+          "imageOffset": 37440,
+          "imageIndex": 0
+        },
+        {
+          "imageOffset": 37504,
+          "imageIndex": 0
+        },
+        {
+          "imageOffset": 37568,
+          "imageIndex": 0
+        },
+        {
+          "imageOffset": 37632,
+          "imageIndex": 0
+        },
+        {
+          "imageOffset": 37696,
+          "imageIndex": 0
+        },
+        {
+          "imageOffset": 37760,
+          "imageIndex": 0
+        },
+        {
+          "imageOffset": 37824,
+          "imageIndex": 0
+        },
+        {
+          "imageOffset": 37888,
+          "imageIndex": 0
+        },
+        {
+          "imageOffset": 37952,
+          "imageIndex": 0
+        },
+        {
+          "imageOffset": 38016,
+          "imageIndex": 0
+        },
+        {
+          "imageOffset": 38080,
+          "imageIndex": 0
+        },
+        {
+          "imageOffset": 38144,
+          "imageIndex": 0
+        },
+        {
+          "imageOffset": 38208,
+          "imageIndex": 0
+        },
+        {
+          "imageOffset": 38272,
+          "imageIndex": 0
+        },
+        {
+          "imageOffset": 38336,
+          "imageIndex": 0
+        },
+        {
+          "imageOffset": 38400,
+          "imageIndex": 0
+        },
+        {
+          "imageOffset": 38464,
+          "imageIndex": 0
+        },
+        {
+          "imageOffset": 38528,
+          "imageIndex": 0
+        },
+        {
+          "imageOffset": 38592,
+          "imageIndex": 0
+        },
+        {
+          "imageOffset": 38656,
+          "imageIndex": 0
+        },
+        {
+          "imageOffset": 38720,
+          "imageIndex": 0
+        },
+        {
+          "imageOffset": 38784,
+          "imageIndex": 0
+        },
+        {
+          "imageOffset": 38848,
+          "imageIndex": 0
+        },
+        {
+          "imageOffset": 38912,
+          "imageIndex": 0
+        },
+        {
+          "imageOffset": 38976,
+          "imageIndex": 0
+        },
+        {
+          "imageOffset": 39040,
+          "imageIndex": 0
+        },
+        {
+          "imageOffset": 39104,
+          "imageIndex": 0
+        },
+        {
+          "imageOffset": 39168,
+          "imageIndex": 0
+        },
+        {
+          "imageOffset": 39232,
+          "imageIndex": 0
+        },
+        {
+          "imageOffset": 39296,
+          "imageIndex": 0
+        },
+        {
+          "imageOffset": 39360,
+          "imageIndex": 0
+        },
+        {
+          "imageOffset": 119
+        }
+      ],
+      "threadState": {
+        "pc": {
+          "value": 4295000000
+        },
+        "esr": {
+          "value": 2449473606,
+          "description": "(Data Abort) byte read Translation fault"
+        }
+      }
+    },
+    {
+      "id": 812405,
+      "frames": [
+        {
+          "imageOffset": 12288,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 12352,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 12416,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 12480,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 12544,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 12608,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 12672,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 12736,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 12800,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 12864,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 12928,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 12992,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 13056,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 13120,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 13184,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 13248,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 13312,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 13376,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 13440,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 13504,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 13568,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 13632,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 13696,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 13760,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 13824,
+          "imageIndex": 2
+        }
+      ]
+    },
+    {
+      "id": 812406,
+      "frames": [
+        {
+          "imageOffset": 12288,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 12352,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 12416,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 12480,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 12544,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 12608,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 12672,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 12736,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 12800,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 12864,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 12928,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 12992,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 13056,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 13120,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 13184,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 13248,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 13312,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 13376,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 13440,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 13504,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 13568,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 13632,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 13696,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 13760,
+          "imageIndex": 2
+        },
+        {
+          "imageOffset": 13824,
+          "imageIndex": 2
+        }
+      ]
+    }
+  ],
+  "usedImages": [
+    {
+      "source": "P",
+      "arch": "arm64",
+      "base": 4294967296,
+      "CFBundleShortVersionString": "0.2.4",
+      "CFBundleIdentifier": "dev.deblanco.playfx",
+      "size": 23068672,
+      "uuid": "1a2b3c4d-5e6f-7081-92a3-b4c5d6e7f809",
+      "path": "/Users/jappleseed/Applications/PlayFX.app/Contents/MacOS/psrp-desktop",
+      "name": "psrp-desktop",
+      "CFBundleVersion": "0.2.4"
+    },
+    {
+      "source": "P",
+      "arch": "arm64e",
+      "base": 6442450944,
+      "CFBundleShortVersionString": "6.9",
+      "CFBundleIdentifier": "com.apple.AppKit",
+      "size": 21000000,
+      "uuid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+      "path": "/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit",
+      "name": "AppKit"
+    },
+    {
+      "source": "P",
+      "arch": "arm64e",
+      "base": 6400000000,
+      "size": 250000,
+      "uuid": "bbbbbbbb-cccc-dddd-eeee-ffffffffffff",
+      "path": "/usr/lib/system/libsystem_pthread.dylib",
+      "name": "libsystem_pthread.dylib"
+    },
+    {
+      "source": "P",
+      "arch": "arm64e",
+      "base": 6500000000,
+      "size": 900000,
+      "uuid": "cccccccc-dddd-eeee-ffff-000000000000",
+      "path": "/System/Library/Frameworks/VideoToolbox.framework/Versions/A/VideoToolbox",
+      "name": "VideoToolbox"
+    },
+    {
+      "size": 0,
+      "source": "A",
+      "base": 0,
+      "uuid": "00000000-0000-0000-0000-000000000000"
+    }
+  ],
+  "sharedCache": {
+    "base": 6400000000,
+    "size": 4000000000,
+    "uuid": "dddddddd-eeee-ffff-0000-111111111111"
+  },
+  "vmSummary": "ReadOnly portion of Libraries: Total=1.5G FORBIDDEN-VM-SUMMARY",
+  "legacyInfo": {
+    "threadTriggered": {
+      "name": "decode",
+      "queue": "streamcore.video"
+    }
+  },
+  "logWritingSignature": "FORBIDDEN-LOG-SIGNATURE",
+  "trialInfo": {
+    "rollouts": [
+      {
+        "rolloutId": "FORBIDDEN-ROLLOUT",
+        "factorPackIds": {},
+        "deploymentId": 240000001
+      }
+    ],
+    "experiments": []
+  },
+  "reportNotes": [
+    "PC register does not match crashing frame (0 vs 0x100000000)"
+  ]
+}

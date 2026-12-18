@@ -24,6 +24,11 @@ import {
   type PeerWifiState,
   PsnPairProgress,
   type PsnPairStage,
+  ReportPreview,
+  type ReportRequest,
+  ReportSent,
+  ReportsPending,
+  type ReportsSettings,
 } from "./schema"
 import { TauriBridge } from "./tauri"
 
@@ -111,6 +116,17 @@ export class Core extends Context.Service<
     /** Whether the window is fullscreen now (the green button and ⌃⌘F change it too). */
     readonly fullscreenState: Effect.Effect<boolean, CoreError>
     readonly rendererStatus: Effect.Effect<RendererStatus, CoreError>
+    /** Whether reports go out without asking, and what else to scrub from them (applied at once). */
+    readonly reportsConfigure: (settings: ReportsSettings) => Effect.Effect<void, CoreError>
+    /** Crashes not yet sent or dismissed, and how many error entries are queued. */
+    readonly reportsPending: Effect.Effect<ReportsPending, CoreError>
+    /** The report exactly as it would be sent (pretty JSON). */
+    readonly reportPreview: (request: ReportRequest) => Effect.Effect<string, CoreError>
+    /** Sends a report as it was shown (`payload`, its preview, byte for byte); succeeds with the server's ID for
+     * it. A crash sent is handled, and so are the queued errors it carried. */
+    readonly reportSend: (request: ReportRequest, payload: string) => Effect.Effect<string, CoreError>
+    /** Marks a crash handled without sending it. */
+    readonly reportDismiss: (crashId: string) => Effect.Effect<void, CoreError>
     readonly onStreamEvent: (handler: (event: StreamEvent) => void) => Effect.Effect<() => void, CoreError>
     readonly onPsnAccount: (handler: (event: PsnAccountEvent) => void) => Effect.Effect<() => void, CoreError>
     /** Requests from the dev control port (debug builds only). */
@@ -126,7 +142,8 @@ export const CoreLive = Layer.effect(
     // on a thread pool, so concurrent calls could land out of order and leave an old value applied.
     const renderParamsInOrder = yield* Semaphore.make(1)
 
-    /** Invokes a command and decodes its reply, turning schema mismatches into CoreError. */
+    /** Invokes a command and decodes its reply, turning schema mismatches into CoreError. Such a mismatch is
+     * logged at error level: our own native side replied with something it shouldn't (a bug, worth a report). */
     const call = <S extends Schema.Top & { readonly DecodingServices: never }>(
       schema: S,
       command: string,
@@ -136,6 +153,7 @@ export const CoreLive = Layer.effect(
         Effect.flatMap((reply) =>
           Schema.decodeUnknownEffect(schema)(reply).pipe(
             Effect.mapError((error) => new CoreError({ command, message: `Unexpected reply: ${error.message}` })),
+            Effect.tapError((error) => Effect.logError(`${command}: ${error.message}`)),
           ),
         ),
       )
@@ -227,6 +245,11 @@ export const CoreLive = Layer.effect(
       diagnostics: call(Diagnostics, "diagnostics"),
       appInfo: call(AppInfo, "app_info"),
       rendererStatus: call(RendererStatus, "renderer_status"),
+      reportsConfigure: (settings) => Effect.asVoid(call(unit, "reports_configure", { settings })),
+      reportsPending: call(ReportsPending, "reports_pending"),
+      reportPreview: (request) => Effect.map(call(ReportPreview, "report_preview", { request }), (r) => r.payload),
+      reportSend: (request, payload) => Effect.map(call(ReportSent, "report_send", { request, payload }), (r) => r.id),
+      reportDismiss: (crashId) => Effect.asVoid(call(unit, "report_dismiss", { crashId })),
       onStreamEvent: subscribe(StreamEvent, "stream-event"),
       onPsnAccount: subscribe(PsnAccountEvent, "psn-account"),
       onDevControl: subscribe(DevCommand, "dev-control"),

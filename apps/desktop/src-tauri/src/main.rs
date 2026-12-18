@@ -4,10 +4,11 @@
 //! The app's entry point: builds it on the real window system and attaches StreamCore. It only runs
 //! against a real window, so it stays a thin adapter over the library, where the logic is tested.
 
-use desktop_lib::updates;
+use desktop_lib::{reports, updates};
 
 fn main() {
     let endpoint = std::env::var(updates::ENDPOINT_ENV).ok();
+    let reports_endpoint = std::env::var(reports::ENDPOINT_ENV).ok();
     let mut context = tauri::generate_context!();
     updates::configure_updater(&mut context, endpoint.as_deref());
     desktop_lib::with_commands(
@@ -15,6 +16,7 @@ fn main() {
     )
     .setup(move |app| {
         updates::attach_updates(app.handle(), endpoint.as_deref());
+        reports::attach_reports(app.handle(), reports_endpoint.as_deref())?;
         desktop_lib::attach_streamcore(app)
     })
     .build(context)

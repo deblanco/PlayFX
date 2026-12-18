@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Cause, Effect, Logger, type LogLevel } from "effect"
 import { vi } from "vitest"
-import { detailedLogs, formatEntry, LoggingLive, makeLogger, setDetailedLogs } from "./logging"
+import { detailedLogs, formatEntry, logDefects, LoggingLive, makeLogger, setDetailedLogs } from "./logging"
 
 const plugin = vi.hoisted(() => ({
   info: vi.fn(() => Promise.resolve()),
@@ -59,4 +59,19 @@ describe("logging", () => {
       expect(plugin.warn).toHaveBeenCalledWith("also to the file")
     }).pipe(Effect.provide(LoggingLive)),
   )
+
+  it.effect("logs a defect at error level with its trace and goes on, leaving typed failures and interrupts be", () => {
+    const lines: (readonly [LogLevel.LogLevel, string])[] = []
+    return Effect.gen(function* () {
+      yield* logDefects(Effect.succeed(1))
+      yield* logDefects(Effect.die(new Error("state that can't happen")))
+      expect(yield* Effect.flip(logDefects(Effect.fail("expected")))).toBe("expected")
+      yield* Effect.exit(logDefects(Effect.interrupt))
+      expect(lines).toHaveLength(1)
+      const [level, line] = lines[0]!
+      expect(level).toBe("Error")
+      expect(line).toMatch(/^Unexpected error\n/)
+      expect(line).toContain("state that can't happen")
+    }).pipe(Effect.provide(Logger.layer([makeLogger((level, line) => lines.push([level, line]))])))
+  })
 })

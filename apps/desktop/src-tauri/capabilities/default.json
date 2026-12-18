@@ -50,6 +50,11 @@
     "allow-update-install",
     "allow-update-restart",
     "allow-update-set-playing",
-    "allow-open-release-page"
+    "allow-open-release-page",
+    "allow-reports-configure",
+    "allow-reports-pending",
+    "allow-report-preview",
+    "allow-report-send",
+    "allow-report-dismiss"
   ]
 }

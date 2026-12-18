@@ -64,6 +64,8 @@ export const UpdaterLive = Layer.effect(
         Effect.flatMap((reply) =>
           Schema.decodeUnknownEffect(schema)(reply).pipe(
             Effect.mapError((error) => new UpdaterError({ message: `Unexpected reply: ${error.message}` })),
+            // Our own native side replied with something it shouldn't: a bug, logged as an error (and reported).
+            Effect.tapError((error) => Effect.logError(`${command}: ${error.message}`)),
           ),
         ),
       )

@@ -16,6 +16,7 @@ import type {
   Profile,
   PsnConsole,
   RendererStatus,
+  ReportsPending,
   RenderParams,
   Settings,
   StreamEvent,
@@ -89,11 +90,16 @@ export const fakeCore = (overrides: Partial<CoreService> = {}) => {
     psnSignedIn: false,
     psnConsoles: [] as readonly PsnConsole[],
     peerWifi: "active" as PeerWifiState,
+    /** Crashes and queued errors waiting to be reported. */
+    pending: { crashes: [], errors: 0 } as ReportsPending,
   }
   const counts = { discover: 0, psnLogin: 0, stopStream: 0, sleepConsole: 0, openLogsFolder: 0, openHelp: 0, openCommunity: 0, openLocalNetworkSettings: 0 }
   const streamHandlers = new Set<(event: StreamEvent) => void>()
   const psnHandlers = new Set<(event: PsnAccountEvent) => void>()
   const devHandlers = new Set<(command: DevCommand) => void>()
+  const handled = (crashId: string | undefined) => {
+    state.pending = { ...state.pending, crashes: state.pending.crashes.filter((c) => c.id !== crashId) }
+  }
   const service: CoreService = {
     discover: Effect.sync(() => {
       counts.discover++
@@ -176,6 +182,20 @@ export const fakeCore = (overrides: Partial<CoreService> = {}) => {
       return state.fullscreen
     }),
     rendererStatus: Effect.sync(() => state.status),
+    reportsConfigure: vi.fn<CoreService["reportsConfigure"]>(() => Effect.void),
+    reportsPending: Effect.sync(() => state.pending),
+    // The preview says what it's of, so tests can tell which one shows.
+    reportPreview: vi.fn<CoreService["reportPreview"]>((request) =>
+      Effect.succeed(JSON.stringify({ schema: 1, ...request }, null, 2)),
+    ),
+    // A crash sent or dismissed is no longer pending.
+    reportSend: vi.fn<CoreService["reportSend"]>((request, _payload) =>
+      Effect.sync(() => {
+        handled(request.crashId)
+        return "report-1"
+      }),
+    ),
+    reportDismiss: vi.fn<CoreService["reportDismiss"]>((crashId) => Effect.sync(() => { handled(crashId) })),
     onStreamEvent: (handler) =>
       Effect.sync(() => {
         streamHandlers.add(handler)

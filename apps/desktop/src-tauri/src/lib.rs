@@ -6,6 +6,7 @@ pub mod dev_control;
 #[cfg(target_os = "macos")]
 mod ffi;
 mod native;
+pub mod reports;
 #[cfg(test)]
 mod tests;
 pub mod updates;
@@ -38,15 +39,22 @@ extern "C" fn on_native_log(level: i32, area: *const std::ffi::c_char, message: 
 
 /// The app's log: native, Rust and web UI entries in one time-ordered file,
 /// ~/Library/Logs/<identifier>/playfx.log (5 MB, the last 3 kept), and the terminal. Our own
-/// entries at every level; other crates' from info up.
+/// entries at every level; other crates' from info up. Error-level entries are also queued for the
+/// next report (see `reports`).
 pub fn log_plugin<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
-    use tauri_plugin_log::{RotationStrategy, Target, TargetKind, TimezoneStrategy};
+    use tauri_plugin_log::{Target, TargetKind};
+    log_builder([Target::new(TargetKind::LogDir { file_name: Some("playfx".into()) }), Target::new(TargetKind::Stdout)]).build()
+}
+
+/// The log's levels, format and rotation, written to `outputs` and queued for reports at error level. The updater
+/// plugin's errors aren't queued: it logs an update check that found no network as an error, and `updates` logs
+/// every failed check or install itself, as a warning.
+fn log_builder(outputs: impl IntoIterator<Item = tauri_plugin_log::Target>) -> tauri_plugin_log::Builder {
+    use tauri_plugin_log::{RotationStrategy, TimezoneStrategy};
+    let errors = reports::error_target().filter(|entry| !entry.target().starts_with("tauri_plugin_updater"));
     tauri_plugin_log::Builder::new()
         .clear_targets()
-        .targets([
-            Target::new(TargetKind::LogDir { file_name: Some("playfx".into()) }),
-            Target::new(TargetKind::Stdout),
-        ])
+        .targets(outputs.into_iter().chain([errors]))
         .level(log::LevelFilter::Info)
         .level_for("streamcore", log::LevelFilter::Trace)
         .level_for("webview", log::LevelFilter::Trace)
@@ -54,7 +62,6 @@ pub fn log_plugin<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
         .max_file_size(5_000_000)
         .rotation_strategy(RotationStrategy::KeepSome(3))
         .timezone_strategy(TimezoneStrategy::UseLocal)
-        .build()
 }
 
 /// The StreamCore the commands use (managed in `run`, faked in tests).
@@ -82,23 +89,33 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
     tauri::async_runtime::spawn_blocking(f).await.map_err(error_text)
 }
 
+/// A native reply naming consoles (discovery, the PSN list, a pairing): their names and IDs are left out of every
+/// report from now on, whether the console is ever paired or not.
+fn naming_consoles<R: Runtime>(app: &AppHandle<R>, reply: Result<Value, String>) -> Result<Value, String> {
+    if let Ok(value) = &reply {
+        reports::remember_consoles(app, value);
+    }
+    reply
+}
+
 #[tauri::command]
 async fn discover<R: Runtime>(app: AppHandle<R>, host: Option<String>) -> Result<Value, String> {
     let core = core(&app);
-    match host {
+    let found = match host {
         // Only an IP address goes to the console: anything else is a mistake to report, not resolve.
         Some(host) => {
             let ip: std::net::IpAddr = host.trim().parse().map_err(|_| format!("{host} isn't an IP address"))?;
             reply(&blocking(move || core.discover_host(&ip.to_string(), 1500)).await?)
         }
         None => reply(&blocking(move || core.discover(1500)).await?),
-    }
+    };
+    naming_consoles(&app, found)
 }
 
 #[tauri::command]
 async fn register_console<R: Runtime>(app: AppHandle<R>, request: Value) -> Result<Value, String> {
     let core = core(&app);
-    reply(&blocking(move || core.register(&request.to_string())).await?)
+    naming_consoles(&app, reply(&blocking(move || core.register(&request.to_string())).await?))
 }
 
 #[tauri::command]
@@ -336,7 +353,7 @@ async fn secret_remove<R: Runtime>(app: AppHandle<R>, key: String) -> Result<(),
 #[tauri::command]
 async fn psn_consoles<R: Runtime>(app: AppHandle<R>) -> Result<Value, String> {
     let core = core(&app);
-    reply(&blocking(move || core.psn_consoles()).await?)
+    naming_consoles(&app, reply(&blocking(move || core.psn_consoles()).await?))
 }
 
 /// Pairs with a PS5 through PSN, no code needed (20–30 s): {"duid","accountId"} → the console's credentials.
@@ -345,7 +362,7 @@ async fn psn_consoles<R: Runtime>(app: AppHandle<R>) -> Result<Value, String> {
 async fn pair_psn<R: Runtime>(app: AppHandle<R>, request: Value) -> Result<Value, String> {
     log::info!("Pairing through PSN");
     let core = core(&app);
-    reply(&blocking(move || core.psn_pair(&request.to_string())).await?)
+    naming_consoles(&app, reply(&blocking(move || core.psn_pair(&request.to_string())).await?))
 }
 
 #[tauri::command]
@@ -421,7 +438,7 @@ fn open_local_network_settings() -> Result<(), String> {
 pub const COMMIT: &str = env!("PLAYFX_COMMIT");
 
 /// "macOS 27.2", from `sw_vers` ("macOS" alone if it can't be read).
-fn macos_version() -> String {
+pub(crate) fn macos_version() -> String {
     let version = std::process::Command::new("sw_vers")
         .arg("-productVersion")
         .output()
@@ -524,19 +541,30 @@ pub fn with_commands<R: Runtime>(builder: Builder<R>) -> Builder<R> {
         updates::update_install,
         updates::update_restart,
         updates::update_set_playing,
-        updates::open_release_page
+        updates::open_release_page,
+        reports::reports_configure,
+        reports::reports_pending,
+        reports::report_preview,
+        reports::report_send,
+        reports::report_dismiss
     ])
 }
 
 /// The app's run events (called from `main.rs`). On exit, however the app was quit, the pads are left quiet: a
 /// rumble or trigger effect playing would otherwise outlast the app. Exit comes on the main thread, where
-/// StreamCore drives the controllers. (Signals are handled in StreamCore, see `attach_streamcore`.)
+/// StreamCore drives the controllers. (Signals are handled in StreamCore, see `attach_streamcore`.) The errors
+/// queued since the background loop last saved them are saved too.
 pub fn on_run_event<R: Runtime>(app: &AppHandle<R>, event: RunEvent) {
-    if let RunEvent::Exit = event
-        && let Some(core) = app.try_state::<CoreHandle>()
-    {
-        log::info!("Quitting: leaving the controllers quiet");
-        core.0.quiet_pads();
+    if let RunEvent::Exit = event {
+        if let Some(core) = app.try_state::<CoreHandle>() {
+            log::info!("Quitting: leaving the controllers quiet");
+            core.0.quiet_pads();
+        }
+        if let Some(reports) = app.try_state::<reports::ReportsHandle>()
+            && let Err(error) = reports.0.errors.save()
+        {
+            log::warn!("Couldn't save the queued errors: {error}");
+        }
     }
 }
 
@@ -577,8 +605,9 @@ pub fn start_dev_control<R: Runtime>(app: &AppHandle<R>, port: Option<u16>) -> O
             log::warn!("Dev control port open on http://{address} (debug build, {})", dev_control::ENV);
             Some(address)
         }
+        // The port taken, say: this Mac's doing, not a bug.
         Err(error) => {
-            log::error!("{error}");
+            log::warn!("{error}");
             None
         }
     }
@@ -601,8 +630,9 @@ pub fn attach_streamcore(app: &tauri::App) -> Result<(), Box<dyn std::error::Err
         // Ended by SIGTERM, SIGINT or SIGHUP, StreamCore leaves the pads quiet first (SIGKILL can't be caught).
         unsafe { ffi::sc_install_signal_handlers() };
         let window = app.get_webview_window("main").ok_or("no main window")?;
+        // A Mac without Metal can't have one (StreamCore logs as errors the renderer's own failures, which are bugs).
         if !unsafe { ffi::sc_attach_macos_window(window.ns_window()?) } {
-            log::error!("StreamCore: failed to attach the Metal view");
+            log::warn!("StreamCore: failed to attach the Metal view");
         }
     }
     Ok(())

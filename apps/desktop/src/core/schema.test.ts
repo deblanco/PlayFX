@@ -112,6 +112,13 @@ describe("Settings", () => {
     expect(Schema.decodeUnknownSync(Profile)(gta).settings.touchpadTouches).toBe(false)
   })
 
+  it("doesn't send reports automatically unless saved settings turned it on", () => {
+    const { autoReports: _auto, ...older } = defaultSettings
+    expect(Schema.decodeUnknownSync(Settings)(older).autoReports).toBe(false)
+    expect(Schema.decodeUnknownSync(Settings)({ ...older, autoReports: true }).autoReports).toBe(true)
+    expect(decodes(Settings, { ...defaultSettings, autoReports: "yes" })).toBe(false)
+  })
+
   it("accepts every supported resolution, frame rate and upscaler", () => {
     for (const height of [540, 720, 1080])
       for (const fps of [30, 60])

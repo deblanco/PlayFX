@@ -82,7 +82,7 @@ pub fn endpoint_override(value: Option<&str>) -> Result<Option<Url>, String> {
     }
 }
 
-fn is_loopback(url: &Url) -> bool {
+pub(crate) fn is_loopback(url: &Url) -> bool {
     match url.host_str() {
         Some("localhost") => true,
         Some(host) => host
@@ -119,7 +119,8 @@ pub fn attach_updates<R: Runtime>(app: &AppHandle<R>, endpoint: Option<&str>) {
     match &endpoint {
         Ok(Some(url)) => log::warn!("Updates are checked at {url} ({ENDPOINT_ENV})"),
         Ok(None) => {}
-        Err(error) => log::error!("{error}"),
+        // An override mistyped by hand (it is set for testing): not a bug.
+        Err(error) => log::warn!("{error}"),
     }
     app.manage(UpdatesHandle::new(real, endpoint));
 }

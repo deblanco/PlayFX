@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "@effect/vitest"
-import { Effect, Exit, Fiber, Layer, Option } from "effect"
+import { Effect, Exit, Fiber, Layer, Logger, Option } from "effect"
+import { makeLogger } from "./logging"
 import { Core, CoreLive } from "./core"
 import { CoreError } from "./errors"
 import type { Credentials, DiscoveredConsole, PsnAccountEvent, RenderParams, StreamEvent, StreamOptions } from "./schema"
@@ -89,15 +90,29 @@ describe("CoreLive", () => {
       }).pipe(Effect.provide(fake.layer))
     })
 
-    it.effect("turns a malformed reply into a CoreError naming the command", () => {
+    it.effect("turns a malformed reply into a CoreError naming the command, logged as an error", () => {
       const fake = fakeBridge({ discover: Effect.succeed([{ ...console5, state: "busy" }]) })
+      const lines: string[] = []
+      const logged = Logger.layer([makeLogger((level, line) => lines.push(`${level} ${line}`))])
       return Effect.gen(function* () {
         const core = yield* Core
         const error = yield* Effect.flip(core.discover)
         expect(error).toBeInstanceOf(CoreError)
         expect(error.command).toBe("discover")
         expect(error.message).toMatch(/^Unexpected reply: /)
-      }).pipe(Effect.provide(fake.layer))
+        expect(lines).toEqual([`Error discover: ${error.message}`])
+      }).pipe(Effect.provide(Layer.merge(fake.layer, logged)))
+    })
+
+    it.effect("doesn't log a command that failed natively as an error (the caller decides)", () => {
+      const fake = fakeBridge({ discover: Effect.fail(new CoreError({ command: "discover", message: "socket failed" })) })
+      const lines: string[] = []
+      const logged = Logger.layer([makeLogger((level, line) => lines.push(`${level} ${line}`))])
+      return Effect.gen(function* () {
+        const core = yield* Core
+        yield* Effect.flip(core.discover)
+        expect(lines).toEqual([])
+      }).pipe(Effect.provide(Layer.merge(fake.layer, logged)))
     })
   })
 
@@ -396,6 +411,48 @@ describe("CoreLive", () => {
       return Effect.gen(function* () {
         const core = yield* Core
         expect((yield* Effect.flip(core.rendererStatus)).command).toBe("renderer_status")
+      }).pipe(Effect.provide(fake.layer))
+    })
+  })
+
+  describe("reports", () => {
+    it.effect("configures, lists, previews, sends and dismisses", () => {
+      const pending = { crashes: [{ id: "PlayFX-2026-12-18-102233", at: "2026-12-18T10:22:33Z", signature: "EXC_BAD_ACCESS SIGSEGV" }], errors: 3 }
+      const fake = fakeBridge({
+        reports_configure: Effect.succeed(null),
+        reports_pending: Effect.succeed(pending),
+        report_preview: Effect.succeed({ payload: '{\n  "schema": 1\n}' }),
+        report_send: Effect.succeed({ id: "f3c1" }),
+        report_dismiss: Effect.succeed(null),
+      })
+      return Effect.gen(function* () {
+        const core = yield* Core
+        yield* core.reportsConfigure({ auto: true, redact: ["Living Room"] })
+        expect(yield* core.reportsPending).toEqual(pending)
+        expect(yield* core.reportPreview({ kind: "manual", description: "No sound" })).toBe('{\n  "schema": 1\n}')
+        expect(yield* core.reportSend({ kind: "crash", crashId: "PlayFX-2026-12-18-102233" }, "{}")).toBe("f3c1")
+        yield* core.reportDismiss("PlayFX-2026-12-18-102233")
+        expect(fake.calls).toEqual([
+          { command: "reports_configure", args: { settings: { auto: true, redact: ["Living Room"] } } },
+          { command: "reports_pending", args: undefined },
+          { command: "report_preview", args: { request: { kind: "manual", description: "No sound" } } },
+          { command: "report_send", args: { request: { kind: "crash", crashId: "PlayFX-2026-12-18-102233" }, payload: "{}" } },
+          { command: "report_dismiss", args: { crashId: "PlayFX-2026-12-18-102233" } },
+        ])
+      }).pipe(Effect.provide(fake.layer))
+    })
+
+    it.effect("rejects report replies it can't read, and passes on the native reason a send failed", () => {
+      const fake = fakeBridge({
+        reports_pending: Effect.succeed({ crashes: [{ id: "x" }], errors: 0 }),
+        report_preview: Effect.succeed({ text: "?" }),
+        report_send: Effect.fail(new CoreError({ command: "report_send", message: "Couldn't send the report: offline" })),
+      })
+      return Effect.gen(function* () {
+        const core = yield* Core
+        expect((yield* Effect.flip(core.reportsPending)).message).toMatch(/^Unexpected reply: /)
+        expect((yield* Effect.flip(core.reportPreview({ kind: "manual" }))).command).toBe("report_preview")
+        expect((yield* Effect.flip(core.reportSend({ kind: "manual" }, "{}"))).message).toBe("Couldn't send the report: offline")
       }).pipe(Effect.provide(fake.layer))
     })
   })

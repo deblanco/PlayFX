@@ -6,7 +6,9 @@ mod dev_control;
 mod fake;
 #[cfg(target_os = "macos")]
 mod ffi;
+mod logging;
 mod native;
+mod reports;
 mod updates;
 
 /// What the app's `open` would have opened (in Finder, the browser or System Settings), across tests.

@@ -46,6 +46,7 @@ import {
   type FrameSample,
 } from "./format"
 import { isBuiltInName, withoutBuiltInNames, withProfile } from "./profiles"
+import { configureReports } from "./reporting"
 
 // Every side effect the UI triggers lives here, as an Effect over the Core and Preferences services.
 
@@ -288,6 +289,7 @@ export const pair = (
     const credentials = yield* core.pair({ console, accountId, pin })
     yield* prefs.savePaired({ hostId: console.hostId, name: credentials.nickname || console.name, credentials })
     yield* Effect.logInfo(`Paired with ${credentials.nickname || console.name}`)
+    yield* configureReports
     return yield* prefs.paired
   })
 
@@ -311,6 +313,7 @@ export const pairThroughPsn = (
     const hostId = discovered?.hostId ?? psnHostId(registered.mac, console.duid)
     yield* prefs.savePaired({ hostId, name, credentials, psnDuid: console.duid })
     yield* Effect.logInfo(`Paired with ${name} through PSN`)
+    yield* configureReports
     return yield* prefs.paired
   }).pipe(Effect.onInterrupt(() => Effect.logInfo(`Pairing with ${console.name} through PSN cancelled`)))
 
@@ -386,10 +389,11 @@ export const wakeUntilReady = (
     )
   })
 
-export const forget = (hostId: string): Effect.Effect<PairedConsoles, StorageError, Preferences> =>
+export const forget = (hostId: string): Effect.Effect<PairedConsoles, StorageError, Core | Preferences> =>
   Effect.gen(function* () {
     const prefs = yield* Preferences
     yield* prefs.forget(hostId)
+    yield* configureReports
     return yield* prefs.paired
   })
 
@@ -487,8 +491,9 @@ export const openLocalNetworkSettings: Effect.Effect<void, CoreError, Core> = Ef
  * defaults, where the next change would save them over the user's settings. */
 export const loadSettings: Effect.Effect<Settings, StorageError, Preferences> = Effect.flatMap(Preferences, (prefs) => prefs.settings)
 
-/** Applies saved settings to the native side (picture, logs, sound, touchpad); replies with what this Mac can do. */
-export const applyStartup = (settings: Settings): Effect.Effect<Capabilities, CoreError, Core> => Effect.gen(function* () {
+/** Applies saved settings to the native side (picture, logs, sound, touchpad); replies with what this Mac can do.
+ * Reports are set up on their own (`configureReports`), so a failure here can't leave them unset. */
+export const applyStartup = (settings: Settings): Effect.Effect<Capabilities, CoreError, Core | Preferences> => Effect.gen(function* () {
   const core = yield* Core
   const status = yield* core.rendererStatus
   yield* core.setRenderParams(renderParams(settings))
@@ -505,16 +510,20 @@ export const applyStartup = (settings: Settings): Effect.Effect<Capabilities, Co
 
 export const startup: Effect.Effect<Startup, CoreError | StorageError, Core | Preferences> = Effect.gen(function* () {
   const settings = yield* loadSettings
+  yield* configureReports
   return { settings, capabilities: yield* applyStartup(settings) }
 })
 
 /** Persists new settings and applies their picture part to the renderer and the touchpad setting to the pads
- * (cheap, and always the latest state, so quick successive changes can't leave either on a stale value). */
+ * (cheap, and always the latest state, so quick successive changes can't leave either on a stale value). Reports
+ * are set up again only when their switch changed. */
 export const changeSettings = (next: Settings): Effect.Effect<Settings, CoreError | StorageError, Core | Preferences> =>
   Effect.gen(function* () {
     const core = yield* Core
     const prefs = yield* Preferences
+    const before = yield* prefs.settings
     yield* prefs.saveSettings(next)
+    if (before.autoReports !== next.autoReports) yield* configureReports
     yield* applyDetailedLogs(next.detailedLogs)
     yield* Effect.ignore(applyAudio(next))
     yield* Effect.logDebug(`Settings: ${JSON.stringify(next)}`)

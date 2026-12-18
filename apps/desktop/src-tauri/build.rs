@@ -50,6 +50,11 @@ fn main() {
         "update_restart",
         "update_set_playing",
         "open_release_page",
+        "reports_configure",
+        "reports_pending",
+        "report_preview",
+        "report_send",
+        "report_dismiss",
     ])))
     .expect("tauri build");
 }
@@ -78,6 +83,13 @@ fn embed_commit() {
 /// Compiles and links the shared Swift core (Metal/MetalFX renderer, the PlayFX protocol engine).
 fn link_streamcore() {
     let pkg = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../packages/streamcore");
+    // swift-rs builds Swift in its debug configuration whenever Cargo's DEBUG is true, and the release profile's line
+    // tables (kept for the dSYM) make it true. A release build's Swift stays optimized; SwiftPM still emits its debug
+    // info, so StreamCore's frames symbolicate too.
+    if std::env::var("PROFILE").as_deref() == Ok("release") {
+        // SAFETY: nothing else in the build script runs yet, so nothing reads the environment meanwhile.
+        unsafe { std::env::set_var("DEBUG", "false") };
+    }
     swift_rs::SwiftLinker::new("13.0").with_package("StreamCore", &pkg).link();
 
     // A static Swift library doesn't carry its link settings; repeat Package.swift's here. libopus is compiled into

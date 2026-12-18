@@ -355,10 +355,15 @@ normally again.
   Steady Wi-Fi is on and the update you put off with Later.
 - **In its log:** what happened, for bug reports (see below). Logs never contain your PlayStation
   sign-in, pairing keys or account ID.
-- **Nothing is sent anywhere but your console, Sony and GitHub.** PlayFX talks to the console, and to
-  PlayStation Network to sign in, list your consoles and connect over the internet. You sign in on
-  Sony's own page. It asks GitHub whether there's a new version of PlayFX (see
-  [Updating PlayFX](#updating-playfx)); nothing about you goes with it.
+- **Reports waiting to be sent** in `~/Library/Application Support/dev.deblanco.playfx/reports`: the
+  errors since the last report, which crashes were already sent or not, and the end of the log from
+  just after a crash. See [Reports](#reports).
+- **Nothing is sent anywhere but your console, Sony, GitHub and, if you send them, PlayFX's
+  reports.** PlayFX talks to the console, and to PlayStation Network to sign in, list your consoles and
+  connect over the internet. You sign in on Sony's own page. It asks GitHub whether there's a new
+  version of PlayFX (see [Updating PlayFX](#updating-playfx)); nothing about you goes with it. Crash
+  and error reports are anonymous and only go when you send one or turn on **Send reports
+  automatically** (see [Reports](#reports)).
 
 **The only password prompt to expect is Steady Wi-Fi's**, because pausing AirDrop and Handoff needs
 administrator rights. It only opens when you turn Steady Wi-Fi on (and an update asks too, only if PlayFX sits in a folder your account can't change). macOS also asks once for permission to use the local network (to find your
@@ -371,14 +376,45 @@ Open **Settings › Diagnostics**:
 - The first line is the version, for example "PlayFX 0.2.0 (abc1234) on macOS 26.1". Include it in a bug
   report. **Check for updates**, next to it, asks GitHub for a newer version.
 - **Detailed logs** records much more. Turn it on, make the problem happen, then turn it off.
+- **Send reports automatically** sends crash and error reports without asking. It's off until you turn
+  it on. See [Reports](#reports).
 - **Copy diagnostics** copies a report (versions, what your Mac supports, your settings and the last
   200 lines of the log) to paste into a bug report.
+- **Send report…** sends an anonymous report now, with what you write about the problem. It shows
+  exactly what's sent before you send it.
 - **Open logs folder** shows the log in Finder (`~/Library/Logs/dev.deblanco.playfx`).
 - **Help** opens this page.
 - **Discord** opens the PlayFX community on Discord.
 
 Report a bug or ask a question on [the PlayFX Discord](https://discord.gg/yuSgts6Exx) or at
 [github.com/deblanco/PlayFX/issues](https://github.com/deblanco/PlayFX/issues).
+
+### Reports
+
+Reports tell the developer when PlayFX crashed or hit an error, so it can be fixed. They're anonymous:
+no account, no consoles, no addresses.
+
+- **After a crash**, the next time PlayFX opens it asks: "PlayFX quit unexpectedly", with when it
+  happened and what's sent (every report, if it crashed more than once). **Send** sends exactly that; **Don't send** doesn't, and PlayFX doesn't ask about that
+  crash again. It never asks during a stream.
+- **Send report…** (Settings › Diagnostics) sends a report whenever you want one, with what you write
+  about the problem.
+- **Send reports automatically** (Settings › Diagnostics, off by default) sends crash reports without
+  asking, and errors as they happen (at most one report every 5 minutes).
+
+**What's sent:** the PlayFX version, macOS version, Mac model and chip type; for a crash, where in
+PlayFX it happened (the code addresses, and the names and IDs of the program's parts); the errors
+PlayFX logged since the last report; the end of the log (up to 200 lines); and what you wrote, if
+anything.
+
+**What's never sent:** your PlayStation sign-in, account ID or pairing keys, your consoles' names and
+IDs, IP and MAC addresses, e-mail addresses, your Mac's name, your user name or home folder. They're
+taken out of every report before it leaves the Mac. Nothing ties two reports to the same Mac: there's
+no install ID.
+
+**Where it goes:** to PlayFX's own server (on Cloudflare), which keeps each report for 30 days and then
+deletes it, and passes it to the developer on Discord, where it's deleted after 30 days too. The server uses your IP address only to limit
+how many reports arrive at once; it doesn't keep it.
 
 ## Updating PlayFX
 
@@ -411,6 +447,7 @@ Applications again, replacing the old one. Your consoles, sign-in and settings a
   - Delete `~/Library/WebKit/dev.deblanco.playfx` and `~/Library/Caches/dev.deblanco.playfx` (settings
     and profiles).
   - Delete `~/Library/Logs/dev.deblanco.playfx` (logs).
+  - Delete `~/Library/Application Support/dev.deblanco.playfx` (reports waiting to be sent).
 
 ## More help
 

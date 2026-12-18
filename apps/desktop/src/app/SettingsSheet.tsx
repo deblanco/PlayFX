@@ -23,6 +23,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Slider } from "@/components/ui/slider"
 import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { SendReportButton } from "./Reports"
 import { SteadyWifiSection } from "./SteadyWifi"
 import { UpdateCheckRow } from "./Updates"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
@@ -696,6 +697,12 @@ const DiagnosticsPanel = ({ settings, set }: { readonly settings: Settings; read
         checked={settings.detailedLogs}
         onCheckedChange={(on) => { set("detailedLogs", on) }}
       />
+      <SwitchRow
+        label="Send reports automatically"
+        description="Crash and error reports, anonymous: no account, no consoles, no addresses. They help fix PlayFX."
+        checked={settings.autoReports}
+        onCheckedChange={(on) => { set("autoReports", on) }}
+      />
       <div className="flex flex-wrap gap-2">
         <Button
           variant="secondary"
@@ -708,6 +715,7 @@ const DiagnosticsPanel = ({ settings, set }: { readonly settings: Settings; read
         >
           <ClipboardCopy /> Copy diagnostics
         </Button>
+        <SendReportButton />
         <Button variant="ghost" size="sm" onClick={() => { run(actions.openLogsFolder) }}>
           <FolderOpen /> Open logs folder
         </Button>

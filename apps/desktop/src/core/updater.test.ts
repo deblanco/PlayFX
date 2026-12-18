@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "@effect/vitest"
-import { Effect, Layer } from "effect"
+import { Effect, Layer, Logger } from "effect"
 import { CoreError } from "./errors"
+import { makeLogger } from "./logging"
 import { TauriBridge } from "./tauri"
 import { UpdateDeferred, Updater, UpdaterError, UpdaterLive } from "./updater"
 
@@ -57,16 +58,19 @@ describe("UpdaterLive", () => {
     )
   })
 
-  it.effect("turns the native reason, or a reply it can't read, into an UpdaterError", () =>
-    Effect.gen(function* () {
+  it.effect("turns the native reason, or a reply it can't read, into an UpdaterError", () => {
+    const lines: string[] = []
+    return Effect.gen(function* () {
       const failing = fakeBridge({ update_check: Effect.fail(new CoreError({ command: "update_check", message: "error sending request" })) })
       const failed = yield* Effect.flip(Effect.flatMap(Updater, (u) => u.check(false)).pipe(Effect.provide(failing.layer)))
       expect(failed).toEqual(new UpdaterError({ message: "error sending request" }))
       const odd = fakeBridge({ update_check: Effect.succeed({ status: "maybe" }) })
       const unreadable = yield* Effect.flip(Effect.flatMap(Updater, (u) => u.check(false)).pipe(Effect.provide(odd.layer)))
       expect(unreadable.message).toMatch(/^Unexpected reply/)
-    }),
-  )
+      // Only the reply it can't read is a bug, logged as an error.
+      expect(lines).toEqual([`Error update_check: ${unreadable.message}`])
+    }).pipe(Effect.provide(Logger.layer([makeLogger((level, line) => lines.push(`${level} ${line}`))])))
+  })
 
   it.effect("installs, reporting the download's progress until it's done", () => {
     const percents: (number | undefined)[] = []

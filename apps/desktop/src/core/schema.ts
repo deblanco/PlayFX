@@ -136,6 +136,8 @@ export const Settings = Schema.Struct({
   /** Sends where fingers are on a pad's touchpad; off, only its click (games that act on a resting thumb).
    * Applied at once; the Mac's pointer as a touchpad isn't affected. */
   touchpadTouches: since(Schema.Boolean, true),
+  /** Sends crash and error reports without asking (anonymous; Settings › Diagnostics). */
+  autoReports: since(Schema.Boolean, false),
 })
 export type Settings = typeof Settings.Type
 
@@ -202,6 +204,7 @@ export const defaultSettings: Settings = {
   volume: 1,
   audioDevice: "",
   touchpadTouches: true,
+  autoReports: false,
 }
 
 /** Controller state sent to the console (keyboard-as-controller, on-screen pad, …).
@@ -245,6 +248,33 @@ export const Diagnostics = Schema.Struct({
   recentLog: Schema.String,
 })
 export type Diagnostics = typeof Diagnostics.Type
+
+/** How reports work: whether the native side sends them by itself, and the strings it scrubs from them besides
+ * what it finds on its own (the paired consoles' names and IDs). */
+export const ReportsSettings = Schema.Struct({ auto: Schema.Boolean, redact: Schema.Array(Schema.String) })
+export type ReportsSettings = typeof ReportsSettings.Type
+
+/** A crash macOS recorded that wasn't sent or dismissed yet: its report file's name, when (ISO-8601) and where. */
+export const PendingCrash = Schema.Struct({ id: Schema.String, at: Schema.String, signature: Schema.String })
+export type PendingCrash = typeof PendingCrash.Type
+
+/** What's waiting to be reported: crashes, and how many error entries are queued. */
+export const ReportsPending = Schema.Struct({ crashes: Schema.Array(PendingCrash), errors: Schema.Number })
+export type ReportsPending = typeof ReportsPending.Type
+
+/** A report to preview or send: a crash (by its ID), or one the user writes (a description, optional). */
+export const ReportRequest = Schema.Struct({
+  kind: Schema.Literals(["crash", "manual"]),
+  crashId: Schema.optionalKey(Schema.String),
+  description: Schema.optionalKey(Schema.String),
+})
+export type ReportRequest = typeof ReportRequest.Type
+
+/** A report exactly as it would be sent (pretty JSON). */
+export const ReportPreview = Schema.Struct({ payload: Schema.String })
+
+/** The server's ID for a report it took. */
+export const ReportSent = Schema.Struct({ id: Schema.String })
 
 /** AirDrop and Handoff's peer-to-peer Wi-Fi (AWDL), which takes the Mac's radio off the network's channel
  * about once a second: none on this Mac, on, off (not by PlayFX), or kept off by PlayFX while it's open. */

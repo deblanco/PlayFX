@@ -26,6 +26,8 @@ import {
 } from "./format"
 import { Home } from "./Home"
 import { ProfilesProvider } from "./ProfileSelect"
+import { configureReports } from "./reporting"
+import { CrashReportPrompt } from "./Reports"
 import { useRun, useRuntime } from "./runtime"
 import { StreamView } from "./StreamView"
 import { PeerWifiProvider, usePeerWifiContext } from "./SteadyWifi"
@@ -78,6 +80,9 @@ const Screens = () => {
   const run = useRun()
   const wifi = usePeerWifiContext()
   const [settings, setSettings] = useState<Settings>(defaultSettings)
+  /** Reports are set up with the saved settings (their switch, what to scrub): the crash prompt waits for it, so
+   * what it shows is scrubbed as what's sent. Until then `settings` may be the defaults. */
+  const [reportsReady, setReportsReady] = useState(false)
   const [capabilities, setCapabilities] = useState<Capabilities>({ metalfx: true, ml: false, interpolation: false, rife: false })
   const [session, setSession] = useState<Session | null>(null)
   const runtime = useRuntime()
@@ -90,6 +95,8 @@ const Screens = () => {
     run(actions.loadSettings, {
       onSuccess: (saved) => {
         setSettings(saved)
+        // On its own: a failure applying the rest can't leave reports unset.
+        run(configureReports, { onSuccess: () => { setReportsReady(true) } })
         run(actions.applyStartup(saved), { onSuccess: setCapabilities })
       },
     })
@@ -366,6 +373,7 @@ const Screens = () => {
       ) : (
         <Home settings={settings} capabilities={capabilities} onSettingsChange={changeSettings} onPlay={play} />
       )}
+      <CrashReportPrompt ready={reportsReady} auto={settings.autoReports} streaming={session !== null} />
       <Toaster position="bottom-center" />
     </UpdatesProvider>
   )

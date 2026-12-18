@@ -25,6 +25,15 @@ const byLevel: Partial<Record<LogLevel.LogLevel, (line: string) => Promise<void>
   Trace: trace,
 }
 
+/** Logs a defect (a bug: something thrown, or a die; not a typed failure) at error level with its trace, and ends
+ * there, so the UI goes on. */
+export const logDefects = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<void, E, R> =>
+  effect.pipe(
+    Effect.asVoid,
+    Effect.tapCause((cause) => (Cause.hasDies(cause) ? Effect.logError(`Unexpected error\n${Cause.pretty(cause)}`) : Effect.void)),
+    Effect.catchDefect(() => Effect.void),
+  )
+
 /** Debug lines are kept only while detailed logs are on (Settings → Diagnostics). */
 let detailed = false
 export const setDetailedLogs = (on: boolean): Effect.Effect<void> => Effect.sync(() => { detailed = on })

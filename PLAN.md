@@ -3,7 +3,10 @@
 Roadmap and gap list for **PlayFX** — a macOS PS5 (and PS4) Remote Play client.
 Status legend: ✅ done · 🔶 partial · ❌ not started.
 
-Last updated 2026-12-18, after **errors that mean a bug, at error level, in StreamCore and PlayFXProtocol**: expected
+Last updated 2026-12-18, after **anonymous crash and error reports**: crashes (from macOS's .ips files), error-level
+log entries and reports sent by hand from Settings › Diagnostics go, scrubbed, to a Cloudflare Worker (private repo
+playfx-reports) that keeps them 30 days and posts them to the team's Discord; asked each time unless "Send reports
+automatically" is on (TS 474 tests, Rust 122, 93.7% lines). Before that, **errors that mean a bug, at error level, in StreamCore and PlayFXProtocol**: expected
 conditions (a wrong PIN, PSN refusing a sign-in, a video processor restarting) log as warnings, and what the console
 sent that doesn't parse, a decoder or renderer that can't be made, or a broken invariant log as errors, once per
 session, for the coming error reports (PlayFXProtocol 911 tests, StreamCore 556). Before that, **the site for Mac, iPad and iPhone, with the App Store pages**: the home page scrolls now, opening on the picture-modes video, then VideoToolbox vs RIFE, the Split view with the features, and what each device adds; `support/`, `privacy/` and `terms/` are the URLs for App Store Connect (no test counts changed). Before that, **the Discord community link**: the README, the help page and a **Discord**
@@ -864,7 +867,30 @@ Work items:
   and Settings › Diagnostics has a **Discord** button next to Help (a new `open_community` command with a fixed URL,
   like `open_help`). Checked by unit tests (App: the button; core: the command; Rust: the command through the real
   ACL opens the invite). Left: a look at the button in the app.
-- ✅ **Error level means a bug, in the Swift packages** (2026-12-18, for the anonymous reports): every error-level
+- 🔶 **Anonymous crash and error reports** (2026-12-18, requested): what goes wrong on players' Macs reaches us
+  without anyone filing a bug. Decided with the user: our own Cloudflare Worker (R2 + D1, code in the private repo
+  deblanco/playfx-reports, not here), each report posted to a Discord channel; asked per report, plus a "Send reports
+  automatically" switch (off by default); no install ID, never contact details; kept 30 days (Discord copies too).
+  - **What's captured** (`src-tauri/src/reports.rs`): every error-level log entry, from Rust, StreamCore and the web UI
+    (a fern target in `log_plugin`), deduplicated and queued in `~/Library/Application Support/dev.deblanco.playfx/reports`;
+    crashes from `~/Library/Logs/DiagnosticReports/*.ips` with PlayFX's bundle ID, each with the log lines of the session
+    that crashed (picked by the crash's time, rotated logs included; rescanned 30 s and 2 min after launch); and reports
+    sent by hand with a description. In the web UI, a reply that fails its Schema, an Effect defect and window errors
+    log at error level.
+  - **What leaves the Mac**: a whitelist of the crash (exception, threads' frames, images by name and UUID; never
+    incident, crashReporterKey, user ID, boot/sleep UUIDs or paths) and a scrubbed log tail and errors: home folder and
+    user name, IPv4/IPv6, MACs and 12-hex IDs, e-mails, `.local` host names, the Mac's name, and every console name and
+    ID PlayFX has seen (kept across sessions). Within the Worker's field limits and 512 KiB. Send posts exactly the
+    previewed bytes.
+  - **UI**: Settings › Diagnostics has the switch and **Send report…** (a description, the full preview, Send); after
+    a crash, a "PlayFX quit unexpectedly" dialog shows each pending report in full (never during a stream). With the
+    switch on, crashes and queued errors go in the background, errors at most every 5 minutes; a report the Worker
+    refuses for good isn't retried. docs/HELP.md explains what's sent and what never is.
+  - Checked by unit tests (Rust: scrubber, .ips parsing against a synthetic report, queue, sends against a local
+    server, every command through the ACL; TS: dialogs, switch, configure order, logging of defects and decode
+    failures), a payload cross-check against the Worker's schema, and an end-to-end send to `wrangler dev`.
+    Left: a real crash on this Mac end to end (report in Discord, symbolicated), and the webhook secret.
+ (2026-12-18, for the anonymous reports): every error-level
   entry will become a report, so StreamCore's and PlayFXProtocol's levels were sorted. Down to warning: PSN refusing a
   sign-in or a token refresh, a pairing that failed for a wrong PIN, an unreachable console or a refusal, frame
   interpolation and ML upscaling restarting their sessions. At error (each once per session, per decoder or per
@@ -1866,6 +1892,10 @@ and the network console round.
    third_party/ removed~~ (done 2026-11-24); ~~PlayFX proprietary~~ (done 2026-11-24); ~~libopus built from source,
    no Homebrew~~ (done 2026-11-24); next, the parity round in
    the app on the console, and the provenance and risk page. *(P4)*
-12. **App Store submission of the iPhone and iPad app**: ~~the site's Support, Privacy policy and Terms of use pages~~
+12. **Anonymous reports, end to end** (built 2026-12-18): set the Discord webhook (`bunx wrangler secret put
+   DISCORD_WEBHOOK_URL` in playfx-reports); with a dev build, Send report… reaches the channel; then a real crash
+   (`kill -SEGV` on a release build) is offered at the next launch, sent, posted and symbolicated with
+   `scripts/reports.sh symbolicate`. Also a look at the Diagnostics switch and dialogs in the app. *(P1)*
+13. **App Store submission of the iPhone and iPad app**: ~~the site's Support, Privacy policy and Terms of use pages~~
    (done 2026-12-18); left: a lawyer's read of the legal pages, the privacy policy's error reports section checked
    against the iOS app if it sends reports, and the App Store badge on the site once the app is live. *(P4)*
