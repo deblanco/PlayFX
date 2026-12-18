@@ -3,7 +3,9 @@
 Roadmap and gap list for **PlayFX** — a macOS PS5 (and PS4) Remote Play client.
 Status legend: ✅ done · 🔶 partial · ❌ not started.
 
-Last updated 2026-12-18, after **anonymous crash and error reports**: crashes (from macOS's .ips files), error-level
+Last updated 2026-12-18, after **the release keeps its debug symbols**: the shipped binary stays stripped, and each
+release keeps its dSYM (StreamCore's Swift included) for symbolicating crash reports, locally and through the private
+reports repo's upload script; never on the GitHub release (release script 72 checks). Before that, **anonymous crash and error reports**: crashes (from macOS's .ips files), error-level
 log entries and reports sent by hand from Settings › Diagnostics go, scrubbed, to a Cloudflare Worker (private repo
 playfx-reports) that keeps them 30 days and posts them to the team's Discord; asked each time unless "Send reports
 automatically" is on (TS 474 tests, Rust 122, 93.7% lines). Before that, **errors that mean a bug, at error level, in StreamCore and PlayFXProtocol**: expected

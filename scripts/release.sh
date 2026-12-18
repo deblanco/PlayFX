@@ -38,6 +38,12 @@
 # (step 3), and latest.json, the manifest installed copies read from the latest GitHub release. Both go next to the
 # DMG, and the script ends with the `gh release create` that publishes the three.
 #
+# The binary ships stripped; its dSYM (Cargo.toml's release profile) is kept for symbolicating crash reports:
+# PlayFX_<version>_aarch64.dSYM.zip next to the DMG, a copy in
+# ~/Library/Application Support/PlayFX-release/symbols/<version>/<uuid>.dSYM.zip, and one handed to the private
+# reports repo's scripts/upload-symbols.sh when that checkout sits next to this one (../playfx-reports;
+# PLAYFX_SYMBOLS_UPLOAD names another script). It is never attached to the GitHub release.
+#
 # Usage: scripts/release.sh            (SIGNING_IDENTITY / NOTARY_PROFILE override the defaults;
 #                                       NOTARY_WAIT_ATTEMPTS / NOTARY_WAIT_TIMEOUT tune the waits)
 
@@ -182,6 +188,37 @@ check_updater_key() {
   }
 }
 
+# Keeps the dSYM of <binary> for symbolicating its crashes: zipped to <out dir>/PlayFX_<version>_aarch64.dSYM.zip and
+# <symbols dir>/<version>/<uuid>.dSYM.zip, then handed to the upload script (PLAYFX_SYMBOLS_UPLOAD, else the reports
+# repo's scripts/upload-symbols.sh next to this checkout) as `<zip> <version> <uuid>`.
+# Cargo's <dSYM> is a link to the one in the build folder; the zip holds the folder it points at. Fails when the dSYM
+# is missing or isn't <binary>'s (its UUID differs). No upload script, or a failed upload, doesn't stop the release:
+# it warns, with the command to retry, and leaves that command in DSYM_RETRY for the end of the release.
+keep_dsym() {
+  local binary="$1" dsym="$2" version="$3" out="$4" symbols="$5" uuid zip upload
+  uuid="$(dwarfdump --uuid "$dsym" 2>/dev/null | awk '{print $2; exit}')" || uuid=""
+  [[ -n "$uuid" ]] || { echo "release: no dSYM at $dsym (Cargo.toml's release profile makes it)" >&2; return 1; }
+  [[ "$(dwarfdump --uuid "$binary" 2>/dev/null | awk '{print $2; exit}')" == "$uuid" ]] \
+    || { echo "release: $dsym isn't the dSYM of $binary (their UUIDs differ)" >&2; return 1; }
+  zip="$symbols/$version/$uuid.dSYM.zip"
+  mkdir -p "$symbols/$version" \
+    && ditto -c -k --norsrc --noextattr --keepParent "$dsym" "$zip" \
+    && cp "$zip" "$out/PlayFX_${version}_aarch64.dSYM.zip" \
+    || { echo "release: couldn't zip $dsym" >&2; return 1; }
+  echo "dSYM ($uuid): $out/PlayFX_${version}_aarch64.dSYM.zip and $zip"
+  DSYM_RETRY=""
+  upload="${PLAYFX_SYMBOLS_UPLOAD:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/playfx-reports/scripts/upload-symbols.sh}"
+  [[ -x "$upload" ]] && "$upload" "$zip" "$version" "$uuid" && return 0
+  DSYM_RETRY="\"$upload\" \"$zip\" $version $uuid"
+  cat >&2 <<WARN
+
+!!! release: WARNING: the dSYM wasn't uploaded (no upload script at $upload, or it failed). The release goes on,
+!!! and this Mac can still symbolicate $version's crashes from $zip, but upload it before that copy is the only one:
+!!!   $DSYM_RETRY
+
+WARN
+}
+
 # Sourced by scripts/test-release.sh for the functions above: stop here.
 [[ "${BASH_SOURCE[0]}" == "$0" ]] || return 0
 
@@ -216,11 +253,16 @@ APPLE_SIGNING_IDENTITY="$IDENTITY" bun run desktop:build
 BUNDLE=apps/desktop/src-tauri/target/release/bundle
 APP="$BUNDLE/macos/PlayFX.app"
 DMG="$(ls "$BUNDLE"/dmg/PlayFX_"$VERSION"_*.dmg)"
+OUT="$(dirname "$DMG")"
 
 codesign --verify --deep --strict "$APP"
 # Read whole first: `grep -q` stopping early could SIGPIPE codesign and fail the pipeline even with it present.
 ENTITLEMENTS="$(codesign -d --entitlements - "$APP" 2>/dev/null || true)"
 [[ "$ENTITLEMENTS" == *audio-input* ]] || { echo "release: the microphone entitlement is missing" >&2; exit 1; }
+
+# The stripped binary's symbols, kept for crash reports (locally and uploaded; not on the GitHub release).
+keep_dsym "$APP/Contents/MacOS/psrp-desktop" apps/desktop/src-tauri/target/release/psrp-desktop.dSYM "$VERSION" "$OUT" \
+  "$HOME/Library/Application Support/PlayFX-release/symbols"
 
 # The app first, so the copy in the DMG carries its own ticket.
 WORK="$(mktemp -d)"
@@ -230,7 +272,6 @@ notarize "$WORK/PlayFX.zip"
 xcrun stapler staple "$APP"
 spctl --assess --type execute -v "$APP"
 # The in-app update: the notarized, stapled app, signed with the updater key.
-OUT="$(dirname "$DMG")"
 TAURI_SIGNING_PRIVATE_KEY="$UPDATER_KEY" TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$UPDATER_KEY_PASSWORD" \
   make_update "$APP" "$VERSION" "$OUT" "$UPDATER_PUBKEY"
 unset UPDATER_KEY UPDATER_KEY_PASSWORD
@@ -246,3 +287,7 @@ echo "Release ready: $DMG"
 echo "In-app update: $UPDATE and $OUT/latest.json"
 echo "Publish all three (latest.json must be on the latest release, so not a pre-release):"
 echo "  gh release create v$VERSION \"$DMG\" \"$UPDATE\" \"$OUT/latest.json\" --notes-file <notes.md>"
+echo "The dSYM stays off it: $OUT/PlayFX_${VERSION}_aarch64.dSYM.zip"
+if [[ -n "$DSYM_RETRY" ]]; then
+  echo "!!! The dSYM still isn't uploaded: $DSYM_RETRY" >&2
+fi

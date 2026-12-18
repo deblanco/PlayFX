@@ -239,6 +239,70 @@ check "a key that isn't tauri.conf.json's: fails" test "$rc" -ne 0
 check "  saying installed copies would refuse it" grep -q "another key" "$TMP/check.log"
 check "  without printing the key" bash -c "! grep -qF \"\$(cat '$TMP/keys/key')\" '$TMP/check.log'"
 
+echo "dSYM"
+# A tiny program with its dSYM stands in for the app's binary (compiled and linked apart: dsymutil reads main.o). As
+# cargo leaves it, the dSYM is a link to the one in the build script's folder, named after the crate.
+mkdir -p "$TMP/dsym/build/out" "$TMP/dsym/out"
+(cd "$TMP/dsym/build" && echo 'int main(void) { return 0; }' >main.c && cc -g -c main.c && cc -o psrp-desktop main.o \
+  && dsymutil psrp-desktop -o out/psrp_desktop.dSYM && ln -s out/psrp_desktop.dSYM psrp-desktop.dSYM \
+  && echo 'int x;' >>main.c && cc -g -c main.c && cc -o other main.o)
+UUID="$(dwarfdump --uuid "$TMP/dsym/build/psrp-desktop" | awk '{print $2; exit}')"
+cat >"$TMP/bin/upload-symbols" <<'EOF4'
+#!/usr/bin/env bash
+# Fake upload script: logs its arguments; FAKE_UPLOAD=fail makes it fail like a lost login.
+echo "$*" >>"$FAKE_DIR/upload-calls"
+[[ "${FAKE_UPLOAD:-}" != fail ]] || { echo "✘ [ERROR] Not logged in." >&2; exit 1; }
+EOF4
+chmod +x "$TMP/bin/upload-symbols"
+# Runs keep_dsym on <binary> under the release's `set -euo pipefail`, with FAKE_UPLOAD=<$2> (`none`: no upload
+# script): status in $rc, output in $TMP/dsym.log, DSYM_RETRY in $TMP/dsym.retry.
+run_keep_dsym() {
+  rm -rf "$TMP/upload-calls" "$TMP/dsym/symbols" "$TMP/dsym/out"/*
+  (
+    set -euo pipefail
+    export FAKE_DIR="$TMP" FAKE_UPLOAD="$2" PLAYFX_SYMBOLS_UPLOAD="$TMP/bin/upload-symbols"
+    [[ "$2" != none ]] || PLAYFX_SYMBOLS_UPLOAD="$TMP/bin/no-such-script"
+    keep_dsym "$1" "$TMP/dsym/build/psrp-desktop.dSYM" 0.0.1 "$TMP/dsym/out" "$TMP/dsym/symbols"
+    echo "$DSYM_RETRY" >"$TMP/dsym.retry"
+  ) >"$TMP/dsym.log" 2>&1
+  rc=$?
+}
+ZIP="$TMP/dsym/symbols/0.0.1/$UUID.dSYM.zip"
+zip_holds_the_dsym() { # the zip unpacks to the dSYM itself (not the link to it), the binary's UUID
+  rm -rf "$TMP/dsym/unzipped" && ditto -x -k "$1" "$TMP/dsym/unzipped" \
+    && test -f "$TMP/dsym/unzipped/psrp_desktop.dSYM/Contents/Resources/DWARF/psrp-desktop" \
+    && dwarfdump --uuid "$TMP/dsym/unzipped/psrp_desktop.dSYM" | grep -qF "$UUID"
+}
+
+run_keep_dsym "$TMP/dsym/build/psrp-desktop" ok
+check "keeps the dSYM" test "$rc" -eq 0
+check "  next to the DMG" zip_holds_the_dsym "$TMP/dsym/out/PlayFX_0.0.1_aarch64.dSYM.zip"
+check "  and in the symbols folder, by version and UUID" zip_holds_the_dsym "$ZIP"
+check "  hands it to the upload script, with the version and UUID" grep -qxF "$ZIP 0.0.1 $UUID" "$TMP/upload-calls"
+check "  without a warning or anything to retry" bash -c "! grep -q WARNING '$TMP/dsym.log' && test -z \"\$(cat '$TMP/dsym.retry')\""
+
+run_keep_dsym "$TMP/dsym/build/psrp-desktop" fail
+check "the upload failing: the release goes on" test "$rc" -eq 0
+check "  with both zips kept" bash -c "test -s '$ZIP' && test -s '$TMP/dsym/out/PlayFX_0.0.1_aarch64.dSYM.zip'"
+RETRY="\"$TMP/bin/upload-symbols\" \"$ZIP\" 0.0.1 $UUID"
+check "  warning loudly, with the command to retry" grep -qF "!!!   $RETRY" "$TMP/dsym.log"
+check "  which the end of the release repeats" test "$(cat "$TMP/dsym.retry")" = "$RETRY"
+
+run_keep_dsym "$TMP/dsym/build/psrp-desktop" none
+check "no upload script (the reports repo isn't here): the release goes on" test "$rc" -eq 0
+check "  with the zips kept and a warning naming the missing script" bash -c \
+  "test -s '$ZIP' && grep -qF 'no upload script at $TMP/bin/no-such-script' '$TMP/dsym.log'"
+
+run_keep_dsym "$TMP/dsym/build/other" ok
+check "another binary's dSYM: fails" test "$rc" -ne 0
+check "  saying so" grep -q "isn't the dSYM of" "$TMP/dsym.log"
+check "  before keeping or uploading anything" bash -c "test ! -e '$TMP/upload-calls' && test -z \"\$(ls '$TMP/dsym/out')\""
+
+rm -rf "$TMP/dsym/build/out/psrp_desktop.dSYM"
+run_keep_dsym "$TMP/dsym/build/psrp-desktop" ok
+check "no dSYM: fails" test "$rc" -ne 0
+check "  pointing at the release profile" grep -q "no dSYM at .*release profile" "$TMP/dsym.log"
+
 if ((failures > 0)); then
   echo "$failures check(s) failed" >&2
   exit 1

@@ -44,3 +44,8 @@ lto = true
 opt-level = 3
 panic = "abort"
 strip = true
+# The shipped binary stays stripped; its symbols go to target/release/psrp-desktop.dSYM (rustc runs dsymutil before
+# stripping, Swift's StreamCore included), which scripts/release.sh keeps per release for symbolicating crashes.
+# Line tables are enough for function and file:line.
+debug = "line-tables-only"
+split-debuginfo = "packed"
