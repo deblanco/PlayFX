@@ -81,6 +81,8 @@ final class InternetRig: @unchecked Sendable {
     var streamEnvironment: StreamEnvironment
     /// Sockets the client made for its holes, in order (ctrl, then data).
     let holeSockets = Locked<[LoopbackGuardedPunchSocket]>([])
+    /// The local port of every socket the client made: the holes' and the extra low-TTL ones.
+    let clientPorts = Locked<Set<UInt16>>([])
     /// The link of the run, to look at what was given back.
     let link = Locked<InternetLink?>(nil)
 
@@ -132,13 +134,14 @@ final class InternetRig: @unchecked Sendable {
         options.progress = { stage in stages.with { $0.append(stage) } }
         options.log = { line in logs.with { $0.append(line) } }
 
-        let psn = psn, mapper = mapper, holeSockets = holeSockets
+        let psn = psn, mapper = mapper, holeSockets = holeSockets, clientPorts = clientPorts
         environment.transport = psn
         environment.makeWebSocket = { psn.socket }
         environment.discoverGateway = { _ in mapper }
         environment.makeSocket = {
             let socket = LoopbackGuardedPunchSocket(try POSIXPunchSocket())
             holeSockets.with { $0.append(socket) }
+            clientPorts.with { _ = $0.insert(socket.localPort) }
             return socket
         }
         environment.interfaceAddress = { "127.0.0.1" }
@@ -152,6 +155,11 @@ final class InternetRig: @unchecked Sendable {
         environment.punch.resends = 40
         environment.punch.quietTime = 0.25
         environment.punch.extraSocketCount = 0
+        environment.punch.makeExtraSocket = {
+            let socket = LoopbackGuardedPunchSocket(try POSIXPunchSocket())
+            clientPorts.with { _ = $0.insert(socket.localPort) }
+            return socket
+        }
         environment.rudp.stepWait = 0.3
         environment.rudp.switchWait = 2
         environment.makeParameters = { try! PSNVector.parameters() }
@@ -182,18 +190,26 @@ final class InternetRig: @unchecked Sendable {
         return session
     }
 
-    /// Descriptors of this process connected to one of the console's two sockets: the ctrl hole's, the data hole's and
-    /// every copy made of it. (Other tests' sockets, running alongside, are never connected to these ports.)
+    /// Descriptors of this process that are one of the client's sockets (by local port: the socket itself and every copy
+    /// made of it) and are connected to one of the console's two sockets. Both ends are matched: a port alone could also
+    /// be another test's socket, left connected to a port the system has since given to this rig's console.
     func descriptorsConnectedToTheConsole() -> [Int32] {
-        let ports = [console.ctrlEndpoint.port, console.dataEndpoint.port]
-        return (0..<4096).filter { descriptor in
+        let consolePorts = [console.ctrlEndpoint.port, console.dataEndpoint.port]
+        let ours = clientPorts.with { $0 }
+        func port(of descriptor: Int32, _ name: (Int32, UnsafeMutablePointer<sockaddr>, UnsafeMutablePointer<socklen_t>) -> Int32)
+            -> UInt16? {
             var address = sockaddr_in()
             var length = socklen_t(MemoryLayout<sockaddr_in>.size)
             let named = withUnsafeMutablePointer(to: &address) {
-                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getpeername(Int32(descriptor), $0, &length) }
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { name(descriptor, $0, &length) }
             }
-            return named == 0 && address.sin_family == sa_family_t(AF_INET)
-                && ports.contains(UInt16(bigEndian: address.sin_port))
-        }.map { Int32($0) }
+            guard named == 0, address.sin_family == sa_family_t(AF_INET) else { return nil }
+            return UInt16(bigEndian: address.sin_port)
+        }
+        return (Int32(0)..<4096).filter { descriptor in
+            guard let peer = port(of: descriptor, getpeername), consolePorts.contains(peer),
+                  let local = port(of: descriptor, getsockname) else { return false }
+            return ours.contains(local)
+        }
     }
 }

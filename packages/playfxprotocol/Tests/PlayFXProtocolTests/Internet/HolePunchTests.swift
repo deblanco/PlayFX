@@ -38,7 +38,8 @@ final class FakeSignaling: PunchSignaling, @unchecked Sendable {
     }
 }
 
-/// A fake console peer on loopback: probes the client's candidates and answers its probes.
+/// A fake console peer on loopback: probes the client's candidates (and every client socket that asks it) until the
+/// client has answered, and answers a client socket's probes once that socket has answered one of its own.
 final class FakePunchConsole: @unchecked Sendable {
     static let hashedID = hex("a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3")
     static let sid: UInt16 = 0xabcd
@@ -103,23 +104,38 @@ final class FakePunchConsole: @unchecked Sendable {
     private func loop() {
         var lastSend = 0.0
         let requestID = hex("c1c2c3c4c5")
+        // Client ports that sent a request it takes (probed too: a console sees a client socket as the request's source),
+        // and the ports that answered one of its probes.
+        var requestSources: [UInt16] = []
+        var answeredSources = Set<UInt16>()
         while !stopped.with({ $0 }) {
-            // Like a console: asks until the client has answered once.
-            if probes && clientResponses.with({ $0.isEmpty }) && monotonicSeconds() - lastSend >= 0.03 {
+            // Like a console: asks until a client socket it answers has answered once. It answers a socket only after
+            // that, so the mutual check holds before the client can select, whichever socket wins and however the
+            // threads are scheduled.
+            let clientAnswered = requestSources.contains { answeredSources.contains($0) }
+            if probes && !clientAnswered && monotonicSeconds() - lastSend >= 0.03 {
                 lastSend = monotonicSeconds()
                 let request = ProbePacket.request(
                     senderHashedID: Self.hashedID, receiverHashedID: clientHashedID.with { $0 },
                     senderSid: Self.sid, receiverSid: clientSid.with { $0 }, requestID: requestID)
-                for c in target.with({ $0 }) { try? speaker.send(request, to: c.address, port: c.port) }
+                let candidates = target.with { $0 }
+                for c in candidates { try? speaker.send(request, to: c.address, port: c.port) }
+                for port in requestSources where !candidates.contains(where: { $0.port == port }) {
+                    try? speaker.send(request, to: "127.0.0.1", port: port)
+                }
             }
             for socket in [main, alt] {
                 guard let packet = try? socket.receive(timeout: socket === main ? 0.01 : 0) else { continue }
                 guard let probe = ProbePacket.parse(packet.bytes) else { continue }
                 if probe.kind == .response {
                     clientResponses.with { $0.append(packet.bytes) }
-                } else if answers && packet.port != ignoreClientPort {
+                    answeredSources.insert(packet.port)
+                } else if packet.port != ignoreClientPort {
+                    if !requestSources.contains(packet.port) { requestSources.append(packet.port) }
+                    guard answers else { continue }
                     clientRequests.with { $0.append(probe) }
-                    if let response = ProbePacket.response(
+                    // A console that never probes can't wait for an answer to its probes.
+                    if !probes || answeredSources.contains(packet.port), let response = ProbePacket.response(
                         senderHashedID: Self.hashedID, receiverHashedID: probe.senderHashedID, senderSid: Self.sid,
                         receiverSid: probe.senderSid, requestID: probe.requestID, source: (packet.host, packet.port)) {
                         try? speaker.send(response, to: packet.host, port: packet.port)
@@ -383,9 +399,15 @@ final class FakePunchConsole: @unchecked Sendable {
         let socket = try loopbackSocket()
         let signaling = FakeSignaling(consoleOffer: console.announced)
         let stray = try loopbackSocket()
+        defer { stray.close() }
         let outcome = Locked<Result<PunchedHole, any Error>?>(nil)
+        let release = Locked(false)
         var options = Self.options()
-        options.resends = 2
+        // One long first round that only the test ends: no resend reaches the derived candidate, so every request the
+        // stray gets is the answer to one of its own, and the punch is still probing when the third one arrives.
+        options.resends = 0
+        options.probeWait = 600
+        options.isCancelled = { release.with { $0 } }
         let finalOptions = options
         let client = try Self.candidates(for: socket)
         Thread {
@@ -395,22 +417,28 @@ final class FakePunchConsole: @unchecked Sendable {
         #expect(eventually { signaling.offers.with { !$0.isEmpty } })
         let request = ProbePacket.request(senderHashedID: FakePunchConsole.hashedID, receiverHashedID: Self.identity.hashedID,
                                           senderSid: 0xabcd, receiverSid: 0x1234, requestID: hex("0102030405"))
-        for _ in 0..<3 {
-            try stray.send(request, to: "127.0.0.1", port: socket.localPort)
-            sleepSeconds(0.01)
-        }
         var responses = 0
         var requests = 0
-        while let packet = try stray.receive(timeout: 0.4) {
+        func read(_ packet: UDPPacket) {
             switch ProbePacket.parse(packet.bytes)?.kind {
             case .response?: responses += 1
             case .request?: requests += 1
             case nil: break
             }
         }
+        // One request at a time, each waited for: the answer and our request back.
+        for round in 1...3 {
+            try stray.send(request, to: "127.0.0.1", port: socket.localPort)
+            while responses < round || requests < round, let packet = try stray.receive(timeout: 10) { read(packet) }
+        }
         #expect(responses == 3)
-        #expect(requests >= 3)  // one per console request, plus the derived candidate's share of each resend
-        #expect(eventually(5) { outcome.with { $0 != nil } })
+        #expect(requests == 3)
+        release.with { $0 = true }
+        #expect(eventually(10) { outcome.with { $0 != nil } })
+        #expect(throws: PunchError.cancelled) { try outcome.with { $0 }?.get() }
+        // The punch is over and its sockets are closed: nothing else came.
+        while let packet = try stray.receive(timeout: 0) { read(packet) }
+        #expect(responses == 3 && requests == 3)
     }
 
     @Test func nobodyAnswering() throws {
@@ -460,13 +488,13 @@ final class FakePunchConsole: @unchecked Sendable {
     }
 
     @Test func cancelling() throws {
+        // Ten minutes of resends: within the test's time only the cancel (asked for on the third check) can end it.
         var options = Self.options()
-        options.resends = 1000
-        let start = monotonicSeconds()
-        options.isCancelled = { monotonicSeconds() - start > 0.15 }
+        options.resends = Int(600 / options.probeWait)
+        let checks = Locked(0)
+        options.isCancelled = { checks.with { $0 += 1; return $0 >= 3 } }
         try punch(configure: { c, _ in c.answers = false; c.probes = false }, options: options) { _, _, _, result in
             #expect(throws: PunchError.cancelled) { try result.get() }
-            #expect(monotonicSeconds() - start < 3)
         }
     }
 

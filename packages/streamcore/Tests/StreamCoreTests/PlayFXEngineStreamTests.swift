@@ -78,7 +78,10 @@ extension Serial {
         // MARK: Haptics
 
         @Test func hapticsTurnIntoRumbleWhenNoPadPlaysThem() async throws {
-            let h = try PlayFXHarness()
+            // The repeat's clock stands still unless the test moves it: however the frames are spread out in real
+            // time, they come at the same moment for the engine.
+            let clock = TestClock()
+            let h = try PlayFXHarness(nowMicros: { UInt64(clock.now * 1_000_000) })
             h.console.streams = false
             #expect(await h.connect())
             func frame(_ left: Int16, _ right: Int16) -> [Int16] { (0..<30).flatMap { _ in [left, right] } }
@@ -88,7 +91,7 @@ extension Serial {
             #expect(await waitUntil { h.sink.haptics.count == 5 })
             #expect(h.sink.hapticRumbles.count == 1 && h.sink.hapticRumbles[0] == (loud, 0) && loud > 0)
             // Unchanged and still coming, 60 ms later: repeated.
-            try await Task.sleep(nanoseconds: 60_000_000)
+            clock.advance(0.06)
             h.sendHaptics(frame: 6, samples: frame(10000, 0))
             #expect(await waitUntil { h.sink.hapticRumbles.count == 2 })
             #expect(h.sink.hapticRumbles[1] == (loud, 0))
@@ -280,8 +283,11 @@ extension Serial {
             let before = h.engine.input.withLock { $0.latest }
             #expect(before?.orientation != .identity)   // the pad has turned
             h.console.send(dataType: 9, SessionBytes.pad25)   // pad info with the motion-reset flag
-            #expect(await waitUntil { h.sink.labels.contains("player 1") })
-            try await Task.sleep(nanoseconds: 150_000_000)
+            // The library hands the console's messages over in order on one queue: once the rumble sent after the
+            // pad info is out, the reset (posted after the player index) has been applied.
+            h.console.send(dataType: 7, SessionBytes.rumble)
+            #expect(await waitUntil { h.sink.labels.contains("rumble 128 64") })
+            #expect(h.sink.labels.contains("player 1"))
             h.engine.setController(motion(50 * 4000))
             let after = h.engine.input.withLock { $0.latest }
             let q = try #require(after?.orientation)
@@ -337,13 +343,15 @@ extension Serial {
             h.console.streams = false
             #expect(await h.connect())
             let peer = try #require(h.console.ctrlPeer)
-            try await Task.sleep(nanoseconds: 200_000_000)
-            let known = peer.received.with { $0.count }   // (the library's own start-up messages included)
+            // The library's own start-up messages (two microphone states among them) end with the display devices.
+            #expect(await waitUntil { peer.received.with { $0.contains { $0.type == 0x0910 } } })
+            let known = peer.received.with { $0.count }
             h.engine.setMicrophone(false)
-            try await Task.sleep(nanoseconds: 200_000_000)
-            #expect(peer.received.with { $0.count } == known)   // nothing at all was sent
             h.engine.setMicrophone(true)
             #expect(await waitUntil { peer.received.with { $0.suffix(2).map(\.type) } == [0x30, 0x36] })
+            // The ctrl messages go out in order: an "off" sent for the first call would be in before the "on"'s two.
+            let microphone = peer.received.with { $0.dropFirst(known).map(\.type).filter { $0 == 0x30 || $0 == 0x36 } }
+            #expect(microphone == [0x30, 0x36])   // set up once, turned on once: the "off" sent nothing
             h.engine.stop()
         }
 

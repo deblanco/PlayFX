@@ -13,17 +13,25 @@ final class FakeUpscaler: FrameUpscaler, @unchecked Sendable {
     let luma: UInt8
     let delay: Double
     let hasFailed: Bool
+    /// Each call waits for `release()` (a model that doesn't return until the test says so).
+    let held: Bool
+    private let released = DispatchSemaphore(value: 0)
     private let count = OSAllocatedUnfairLock(initialState: 0)
     var calls: Int { count.withLock { $0 } }
 
-    init(luma: UInt8 = 200, delay: Double = 0, failed: Bool = false) {
+    init(luma: UInt8 = 200, delay: Double = 0, failed: Bool = false, held: Bool = false) {
         self.luma = luma
         self.delay = delay
         hasFailed = failed
+        self.held = held
     }
+
+    /// Lets one held call return.
+    func release() { released.signal() }
 
     func upscale(_ frame: CVPixelBuffer, target: CGSize) -> CVPixelBuffer? {
         count.withLock { $0 += 1 }
+        if held { released.wait() }
         if delay > 0 { Thread.sleep(forTimeInterval: delay) }
         let w = CVPixelBufferGetWidth(frame), h = CVPixelBufferGetHeight(frame)
         guard target.width > Double(w) else { return nil } // no upscale needed

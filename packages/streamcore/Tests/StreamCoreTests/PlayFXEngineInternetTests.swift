@@ -83,6 +83,43 @@ func expectGivenBack(_ rig: InternetRig, leftSession: Bool = true, wait: Bool = 
     #expect(!leftSession || rig.psn.socket.closeCount >= 1, "the push channel is closed", sourceLocation: sourceLocation)
 }
 
+/// The rig's fake PSN with every DELETE (leaving the PSN session) held until `release()`: a leave that takes as long
+/// as the test wants, whatever the clock says.
+final class HeldLeave: PSNTransport, @unchecked Sendable {
+    private let inner: any PSNTransport
+    private let gate = OSAllocatedUnfairLock<(open: Bool, waiting: [CheckedContinuation<Void, Never>])>(initialState: (false, []))
+    init(_ inner: any PSNTransport) { self.inner = inner }
+
+    func release() {
+        let waiting = gate.withLock { g in
+            g.open = true
+            defer { g.waiting = [] }
+            return g.waiting
+        }
+        waiting.forEach { $0.resume() }
+    }
+
+    func send(_ request: PSNHTTPRequest) async throws -> PSNHTTPResponse {
+        if request.method == "DELETE" {
+            await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+                let open = gate.withLock { g in
+                    if !g.open { g.waiting.append(done) }
+                    return g.open
+                }
+                if open { done.resume() }
+            }
+        }
+        return try await inner.send(request)
+    }
+}
+
+/// The warnings logged from here until the returned stop is called.
+func capturingWarnings() -> (LockedLines, () -> Void) {
+    let warnings = LockedLines()
+    Log.configure(detailed: false) { if $0.level == .warning { warnings.append($0.message) } }
+    return (warnings, { Log.configure(detailed: false, sink: nil) })
+}
+
 extension Serial {
     @Suite struct PlayFXEngineInternetTests {
         // MARK: A whole session
@@ -102,12 +139,14 @@ extension Serial {
             #expect(!h.rig.mapper.mapped.with { $0.isEmpty })
             expectNoRealNetwork(h.rig)
 
-            let began = monotonicSeconds()
+            let (warnings, endCapture) = capturingWarnings()
+            defer { endCapture() }
             h.engine.stop()
             // `stop()` returned: the quit is out, and PSN is left and the mappings are gone, with no waiting.
             #expect(h.quits == ["quit stopped false Stopped"] && h.sink.labels.last == h.quits.last)
             await expectGivenBack(h.rig)
-            #expect(monotonicSeconds() - began < PlayFXEngine.internetStopTimeout)
+            // Neither of stop()'s bounds was reached: it returned because the library had ended and left PSN.
+            #expect(!warnings.lines.contains { $0.hasPrefix("PlayFX engine:") })
             #expect(h.sink.state.withLock { $0.callsAfterQuit == 0 && $0.mainThreadCalls == 0 && $0.overlaps == 0 })
             h.engine.stop()
             #expect(h.quits.count == 1)
@@ -242,9 +281,9 @@ extension Serial {
             rig.console.ctrlEndpoint.probes = false
             let h = try InternetHarness(rig: rig)
             #expect(await waitUntil { rig.stages.with { $0.last == .ctrlHole } })
-            let began = monotonicSeconds()
             h.engine.stop()
-            #expect(monotonicSeconds() - began < 5)
+            // The start was cancelled and wound down before stop() returned (not left running at stop()'s bound).
+            #expect(h.engine.locked { $0.startFinished && ($0.libraryEnded || !$0.sessionStarted) })
             #expect(h.quits == ["quit stopped false Stopped"] && h.sink.labels.last == h.quits.last)
             // Cancelling doesn't wait for the library's leaving; it goes on in the background.
             await expectGivenBack(rig, wait: true)
@@ -254,18 +293,25 @@ extension Serial {
 
         @Test func stopWaitsForPSNAtMostItsBound() async throws {
             let rig = try InternetRig()
-            rig.options.psnTimeouts.request = 3
-            var script = rig.psn.script
-            script.hang = ["/members/me"] // the leave never answers
-            rig.psn.script = script
+            // The leave doesn't answer until the test lets it (and PSN's own limit is out of reach).
+            let held = HeldLeave(rig.psn)
+            rig.environment.transport = held
+            rig.options.psnTimeouts.request = 600
             let h = try InternetHarness(rig: rig)
             h.engine.internetLeaveWait = 0.3
             #expect(await h.connect())
-            let began = monotonicSeconds()
-            h.engine.stop()
-            #expect(monotonicSeconds() - began < 2.5, "stop() gave up waiting for PSN at its bound")
-            #expect(h.quits == ["quit stopped false Stopped"])
+            let (warnings, endCapture) = capturingWarnings()
+            defer { endCapture() }
+            let stopped = OSAllocatedUnfairLock(initialState: false)
+            Thread { h.engine.stop(); stopped.withLock { $0 = true } }.start()
+            // stop() returns with the leave still held: it gave up at its bound. (A stop() that waited for the leave
+            // would return only once the test lets the leave go, below: it fails here instead of hanging.)
+            #expect(await waitUntil { stopped.withLock { $0 } })
+            #expect(warnings.lines.contains("PlayFX engine: the PSN session wasn't left within 0.3 s; it ends in the background"))
             // The leave goes on in the background and finishes: the DELETE was sent and the mappings go after it.
+            held.release()
+            #expect(await waitUntil { stopped.withLock { $0 } })
+            #expect(h.quits == ["quit stopped false Stopped"])
             await expectGivenBack(rig, wait: true)
         }
 

@@ -382,8 +382,10 @@ public final class StreamSession: @unchecked Sendable {
                 default: wanted(event) ? event : nil
                 }
             }
-            // Once the link has committed (phase running) the start has succeeded, whatever happens next.
-            if lock.withLock({ shared.phase == .running }) { return }
+            // Once the link has committed (`markRunning` moved the phase on from starting) the start has succeeded,
+            // whatever happens next: a send failing right after the commit closes the link before `.ready` is
+            // posted, and the running stream may already be finished by the time this thread looks.
+            if lock.withLock({ shared.phase != .starting }) { return }
             try checkAbort()
             switch event {
             case .failed(let error)?: throw error

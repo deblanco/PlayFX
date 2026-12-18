@@ -333,18 +333,42 @@ enum HapticsDevices {
     }
 }
 
+/// The AudioUnit calls `HapticsOutputUnit` makes: CoreAudio's, or stand-ins in tests (opening a real device depends on
+/// what the Mac has, and some take seconds to refuse).
+struct AudioUnitCalls {
+    /// A new AUHAL output unit.
+    var make: () -> AudioUnit?
+    var setProperty: (AudioUnit, AudioUnitPropertyID, AudioUnitScope, UnsafeRawPointer, UInt32) -> OSStatus
+    var initialize: (AudioUnit) -> OSStatus
+    var start: (AudioUnit) -> OSStatus
+    var stop: (AudioUnit) -> OSStatus
+    var uninitialize: (AudioUnit) -> OSStatus
+    var dispose: (AudioUnit) -> OSStatus
+
+    static let system = AudioUnitCalls(
+        make: {
+            var description = AudioComponentDescription(
+                componentType: kAudioUnitType_Output, componentSubType: kAudioUnitSubType_HALOutput,
+                componentManufacturer: kAudioUnitManufacturer_Apple, componentFlags: 0, componentFlagsMask: 0)
+            var unit: AudioUnit?
+            guard let component = AudioComponentFindNext(nil, &description), AudioComponentInstanceNew(component, &unit) == noErr
+            else { return nil }
+            return unit
+        },
+        setProperty: { unit, property, scope, value, size in AudioUnitSetProperty(unit, property, scope, 0, value, size) },
+        initialize: AudioUnitInitialize, start: AudioOutputUnitStart, stop: AudioOutputUnitStop,
+        uninitialize: AudioUnitUninitialize, dispose: AudioComponentInstanceDispose)
+}
+
 /// Plays a HapticsBuffer on one device through an AUHAL output unit (it converts to the device's rate). The thin
 /// hardware adapter: everything it plays comes from HapticsBuffer.render.
 final class HapticsOutputUnit: DualSenseHaptics.Output {
     private let unit: AudioUnit
     private let buffer: HapticsBuffer
+    private let calls: AudioUnitCalls
 
-    init?(device: DualSenseHaptics.Device, buffer: HapticsBuffer) {
-        var description = AudioComponentDescription(componentType: kAudioUnitType_Output, componentSubType: kAudioUnitSubType_HALOutput,
-                                                    componentManufacturer: kAudioUnitManufacturer_Apple, componentFlags: 0, componentFlagsMask: 0)
-        var unit: AudioUnit?
-        guard let component = AudioComponentFindNext(nil, &description), AudioComponentInstanceNew(component, &unit) == noErr,
-              let unit else { return nil }
+    init?(device: DualSenseHaptics.Device, buffer: HapticsBuffer, calls: AudioUnitCalls = .system) {
+        guard let unit = calls.make() else { return nil }
         var id = device.id
         let float = UInt32(MemoryLayout<Float>.size)
         var format = AudioStreamBasicDescription(
@@ -353,30 +377,31 @@ final class HapticsOutputUnit: DualSenseHaptics.Output {
             mBytesPerPacket: float, mFramesPerPacket: 1, mBytesPerFrame: float, mChannelsPerFrame: UInt32(device.outputChannels),
             mBitsPerChannel: float * 8, mReserved: 0)
         var callback = AURenderCallbackStruct(inputProc: renderHaptics, inputProcRefCon: Unmanaged.passUnretained(buffer).toOpaque())
-        guard AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &id,
-                                   UInt32(MemoryLayout<AudioDeviceID>.size)) == noErr,
-              AudioUnitSetProperty(unit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, &format,
-                                   UInt32(MemoryLayout<AudioStreamBasicDescription>.size)) == noErr,
-              AudioUnitSetProperty(unit, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0, &callback,
-                                   UInt32(MemoryLayout<AURenderCallbackStruct>.size)) == noErr,
-              AudioUnitInitialize(unit) == noErr
+        guard calls.setProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, &id,
+                                UInt32(MemoryLayout<AudioDeviceID>.size)) == noErr,
+              calls.setProperty(unit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, &format,
+                                UInt32(MemoryLayout<AudioStreamBasicDescription>.size)) == noErr,
+              calls.setProperty(unit, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, &callback,
+                                UInt32(MemoryLayout<AURenderCallbackStruct>.size)) == noErr,
+              calls.initialize(unit) == noErr
         else {
-            AudioComponentInstanceDispose(unit)
+            _ = calls.dispose(unit)
             return nil
         }
-        guard AudioOutputUnitStart(unit) == noErr else {
-            AudioUnitUninitialize(unit)
-            AudioComponentInstanceDispose(unit)
+        guard calls.start(unit) == noErr else {
+            _ = calls.uninitialize(unit)
+            _ = calls.dispose(unit)
             return nil
         }
         self.unit = unit
         self.buffer = buffer // the render callback holds it unretained
+        self.calls = calls
     }
 
     func stop() {
-        AudioOutputUnitStop(unit)
-        AudioUnitUninitialize(unit)
-        AudioComponentInstanceDispose(unit)
+        _ = calls.stop(unit)
+        _ = calls.uninitialize(unit)
+        _ = calls.dispose(unit)
     }
 }
 

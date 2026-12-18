@@ -1,3 +1,4 @@
+import CMallocCounter
 import Darwin
 import Foundation
 
@@ -336,61 +337,18 @@ private final class BenchConsole: @unchecked Sendable {
     }
 }
 
-/// Counts allocation events through libmalloc's `malloc_logger` hook (the same technique as the unit test), on
-/// the threads that ran the receive path. Each such thread increments its own slot, so no atomics are needed.
-private final class BenchAllocationHook: @unchecked Sendable {
-    private typealias Logger = @convention(c) (UInt32, UInt, UInt, UInt, UInt, UInt32) -> Void
-    private static let slotCount = 16
-    nonisolated(unsafe) fileprivate static var threads = UnsafeMutablePointer<mach_port_t>.allocate(capacity: slotCount)
-    nonisolated(unsafe) fileprivate static var counts = UnsafeMutablePointer<Int>.allocate(capacity: slotCount)
-    nonisolated(unsafe) fileprivate static var registered = 0
+/// Counts allocation events through libmalloc's `malloc_logger` hook (the same counter as the unit tests), on the
+/// threads that ran the receive path. The hook itself is C (CMallocCounter): it runs inside every malloc on every thread,
+/// where Swift code could reach the Swift runtime and recurse into malloc.
+private final class BenchAllocationHook: Sendable {
+    static let shared: BenchAllocationHook? = pfx_malloc_counter_available() ? BenchAllocationHook() : nil
 
-    private static let logger: Logger = { type, _, _, _, _, _ in
-        guard type & 2 != 0 else { return }
-        let me = pthread_mach_thread_np(pthread_self())
-        var i = 0
-        while i < BenchAllocationHook.registered {
-            if BenchAllocationHook.threads[i] == me {
-                BenchAllocationHook.counts[i] += 1
-                return
-            }
-            i += 1
-        }
-    }
-
-    private let slot: UnsafeMutablePointer<Logger?>
-    private let lock = UnfairLock()
-
-    static let shared: BenchAllocationHook? = {
-        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "malloc_logger") else { return nil }
-        threads.initialize(repeating: 0, count: slotCount)
-        counts.initialize(repeating: 0, count: slotCount)
-        return BenchAllocationHook(slot: symbol.assumingMemoryBound(to: Logger?.self))
-    }()
-
-    private init(slot: UnsafeMutablePointer<Logger?>) { self.slot = slot }
+    private init() { pfx_malloc_counter_reset() }
 
     /// Adds the calling thread to the counted set (does nothing if already there; never allocates).
-    func registerCurrentThread() {
-        let me = pthread_mach_thread_np(pthread_self())
-        lock.withLock {
-            var i = 0
-            while i < Self.registered { if Self.threads[i] == me { return }; i += 1 }
-            if Self.registered < Self.slotCount {
-                Self.threads[Self.registered] = me
-                Self.counts[Self.registered] = 0
-                Self.registered += 1
-            }
-        }
-    }
+    func registerCurrentThread() { pfx_malloc_counter_register_current_thread() }
 
-    func start() {
-        lock.withLock { for i in 0..<Self.slotCount { Self.counts[i] = 0 } }
-        slot.pointee = Self.logger
-    }
+    func start() { _ = pfx_malloc_counter_start() }
 
-    func stop() -> Int {
-        slot.pointee = nil
-        return lock.withLock { (0..<Self.slotCount).reduce(0) { $0 + Self.counts[$1] } }
-    }
+    func stop() -> Int { pfx_malloc_counter_stop() }
 }

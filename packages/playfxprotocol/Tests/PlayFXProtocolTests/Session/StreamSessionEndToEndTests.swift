@@ -107,8 +107,9 @@ extension StreamSessionSuites {
             #expect(states.allSatisfy { $0.body == SessionBytes.idleState })
             #expect(states.map(\.keyPos) == states.map(\.keyPos).sorted())
 
-            // Congestion reports are secured, and the last one is in the statistics.
-            #expect(console.streamConsole.packets(ofType: 5).count >= 2)
+            // Congestion reports are secured, and the last one is in the statistics. They go out on a timer (every
+            // 200 ms), so the second one is waited for.
+            #expect(await waitUntil { console.streamConsole.packets(ofType: 5).count >= 2 })
             #expect(await recorder.wait { _ in recorder.stats.last.map { $0.videoFramesTotal == 2 && $0.lastCongestion != nil && $0.audioPackets >= 6 } ?? false })
             let stats = try #require(recorder.stats.last)
             #expect(stats.fecRecoveries == (drop != nil ? 1 : 0) && stats.fecFailures == 0 && stats.framesLost == 0)
@@ -288,6 +289,10 @@ extension StreamSessionSuites {
         /// With loss on, the session drops datagrams after the stream is up, FEC rebuilds the frames that lost a
         /// source unit, no frame is lost for good (five parity units cover any five of seven), and it still ends
         /// cleanly. Over both transports.
+        ///
+        /// Seed 7's drops (5 %, bursts of 1) never take more than 4 of any 10 datagrams in a row among the first 40,000
+        /// (worked out from `LossGate`'s generator), so however the console's acks interleave with a frame's seven
+        /// units, no frame loses six: none is lost for good, on every run.
         @Test(arguments: [StreamTransport.bsd, .nw])
         func simulatedLossIsRecoveredByFECAndTheSessionEndsCleanly(transport: StreamTransport) async throws {
             let console = try StreamConsole()
@@ -301,17 +306,21 @@ extension StreamSessionSuites {
             #expect(session.connectedInfo?.transport == transport.name)
             #expect(session.streamTransport is LossyDatagramTransport)
             let frames = 300
-            console.sendFECFrames(first: 1, count: frames, parity: 5)
+            let batch = 10
+            // Ten frames at a time, each batch once the one before is out: 2,100 datagrams in one burst could overflow
+            // the socket's receive buffer while a loaded machine keeps the receive thread waiting, a loss that isn't
+            // the simulated one.
+            for first in stride(from: 1, through: frames, by: batch) {
+                console.sendFECFrames(first: first, count: batch, parity: 5)
+                #expect(await waitUntil(timeout: 10) { recorder.videoFrames.count >= first - 1 })
+            }
             // The last frames can wait behind a hole until its reorder wait ends.
-            #expect(await recorder.wait(timeout: 10) { _ in (recorder.stats.last?.videoFramesTotal ?? 0) >= frames - 4 })
-            try await Task.sleep(nanoseconds: 400_000_000)
+            #expect(await recorder.wait(timeout: 10) { _ in (recorder.stats.last?.videoFramesTotal ?? 0) >= frames })
             let stats = try #require(recorder.stats.last)
-            // About 5 % of 2,100 datagrams (and the audio and acks that came meanwhile). Which datagrams drop
-            // depends on how the acks interleave with the frames, so the seed doesn't fix the pattern: a frame is
-            // lost for good only when 6 of its 7 units drop (about 1 in 10^7 at 5 %), and one such frame is
-            // tolerated rather than letting the test flake.
+            // About 5 % of 2,100 datagrams (and of the acks that came meanwhile).
             #expect(stats.simulatedDrops > 30, "\(stats.simulatedDrops) dropped")
-            #expect(stats.fecRecoveries > 0 && stats.fecFailures <= 1 && stats.videoFramesTotal >= frames - 4)
+            #expect(stats.fecRecoveries > 0 && stats.fecFailures == 0 && stats.framesLost == 0)
+            #expect(stats.videoFramesTotal == frames)
             #expect(stats.datagramsReceived > 0 && stats.droppedBadGMAC == 0)
             // Every frame handed over is the one that was sent, the rebuilt ones included.
             let handed = recorder.videoFrames
@@ -482,11 +491,16 @@ extension StreamSessionSuites {
             let recorder = EventRecorder()
             let session = try await startSession(console, recorder: recorder)
             defer { session.stop() }
+            // The capture's two frames first: the console sends them when the StreamInfoAck reaches it, which can be
+            // after the start has returned, and frames 3 to 8 sent before them would leave them behind as late.
+            #expect(await recorder.wait { _ in recorder.videoFrames.count >= 2 })
             console.sendExtraFrames(first: 3, count: 6)
             #expect(await recorder.wait { _ in recorder.videoFrames.count >= 8 })
-            try await Task.sleep(nanoseconds: 300_000_000)
+            // A statistics report that covers all eight frames: none was rejected and no key frame was asked for.
+            #expect(await recorder.wait { _ in (recorder.stats.last?.videoFramesTotal ?? 0) >= 8 })
+            let stats = try #require(recorder.stats.last)
+            #expect(stats.decoderRejects == 0 && stats.idrRequestsSent == 0)
             #expect(!console.received(channel: 2).contains(hex("0819")))
-            #expect(recorder.stats.last?.decoderRejects == 0)
         }
 
         @Test func idrRequestsAreThrottledToOnePerSecond() async throws {

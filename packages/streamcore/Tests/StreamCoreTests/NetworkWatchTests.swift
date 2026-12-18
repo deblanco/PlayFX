@@ -19,11 +19,22 @@ import Testing
         #expect(networkPayload(.changed)["type"] as? String == "network")
     }
 
-    @Test func startsAndStopsQuietly() async throws {
-        var changes: [NetworkWatch.Change] = []
-        var watch: NetworkWatch? = NetworkWatch { changes.append($0) }
-        try await Task.sleep(for: .milliseconds(200)) // the first report is the network at start, not a change
-        #expect(changes.isEmpty)
+    @Test func theFirstReportIsTheNetworkAtStartNotAChange() {
+        let wifi = S(online: true, primary: "en0"), ethernet = S(online: true, primary: "en7"), off = S(online: false, primary: nil)
+        var tracker = NetworkWatch.Tracker()
+        #expect(tracker.report(wifi) == nil)
+        #expect(tracker.report(wifi) == nil)
+        #expect(tracker.report(ethernet) == .changed)
+        #expect(tracker.report(off) == .offline)
+        var offline = NetworkWatch.Tracker()
+        #expect(offline.report(off) == nil) // started offline: nothing to reconnect yet
+        #expect(offline.report(wifi) == .changed)
+    }
+
+    @Test func startsAndStops() {
+        // The real monitor, on whatever network this Mac has: started, then let go (what it reports is the tracker's).
+        var watch: NetworkWatch? = NetworkWatch { _ in }
+        #expect(watch != nil)
         watch = nil
         _ = watch
     }

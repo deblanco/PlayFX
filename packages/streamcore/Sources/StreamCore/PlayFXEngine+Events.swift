@@ -124,8 +124,7 @@ extension PlayFXEngine {
             av.rumble.reset()
             return
         }
-        let now = DispatchTime.now().uptimeNanoseconds / 1000
-        if let strength = av.rumble.process(samples, nowMicros: now) {
+        if let strength = av.rumble.process(samples, nowMicros: nowMicros()) {
             sink.deliver(.hapticRumble(left: strength.left, right: strength.right))
         }
     }

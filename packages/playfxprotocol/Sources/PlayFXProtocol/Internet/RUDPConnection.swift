@@ -71,6 +71,8 @@ public struct RUDPTimings: Sendable {
     public var switchWait: Double = 5
     /// Continuous receive failure that ends ctrl: 10 s.
     public var receiveFailureLimit: Double = 10
+    /// How long `close()` waits for the receive thread to end (never from that thread itself): 1 s.
+    public var closeWait: Double = 1
 
     public init() {}
 }
@@ -623,7 +625,7 @@ public final class RUDPConnection: @unchecked Sendable {
             return (ctrlRunning, receiveThread)
         }
         endSwitchWait(.closed)
-        if wasRunning && thread !== Thread.current { _ = exited.wait(timeout: .now() + 1) }
+        if wasRunning && thread !== Thread.current { _ = exited.wait(timeout: .now() + timings.closeWait) }
         socket.close()
     }
 }

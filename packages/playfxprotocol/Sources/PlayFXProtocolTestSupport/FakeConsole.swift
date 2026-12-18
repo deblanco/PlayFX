@@ -18,7 +18,7 @@ final class FakeConsole: @unchecked Sendable {
         /// These exact bytes, then close.
         case raw([UInt8])
         case close
-        /// Say nothing and keep the connection open.
+        /// Say nothing and keep the connection open until the console is stopped.
         case hang
     }
 
@@ -168,7 +168,10 @@ final class FakeConsole: @unchecked Sendable {
         case .header(let text): write(fd, Array(text.utf8))
         case .raw(let bytes): write(fd, bytes)
         case .close: break
-        case .hang: sleepSeconds(1.5)
+        case .hang:
+            // Until `stop()`; a minute at most, so a test that forgets to stop it doesn't keep the thread forever.
+            let until = monotonicSeconds() + 60
+            while !stopping.with({ $0 }) && monotonicSeconds() < until { sleepSeconds(0.01) }
         }
     }
 

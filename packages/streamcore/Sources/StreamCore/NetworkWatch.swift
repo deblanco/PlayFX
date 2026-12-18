@@ -27,9 +27,22 @@ final class NetworkWatch: @unchecked Sendable {
         return nil
     }
 
+    /// The reports so far: what each one changes.
+    struct Tracker {
+        private var last: Summary?
+
+        /// The change `summary` makes; nil for none, and for the first report (the network at start).
+        mutating func report(_ summary: Summary) -> Change? {
+            defer { last = summary }
+            guard let last else { return nil }
+            return NetworkWatch.change(from: last, to: summary)
+        }
+    }
+
     private let monitor = NWPathMonitor()
     private let queue = DispatchQueue(label: "playfx.network-watch")
-    private var last: Summary?
+    /// On `queue`.
+    private var tracker = Tracker()
 
     /// `onChange` runs on a background queue; the first report (the network at start) isn't a change.
     init(onChange: @escaping (Change) -> Void) {
@@ -37,8 +50,7 @@ final class NetworkWatch: @unchecked Sendable {
             guard let self else { return }
             let summary = Summary(online: path.status == .satisfied,
                                   primary: path.status == .satisfied ? path.availableInterfaces.first?.name : nil)
-            defer { self.last = summary }
-            guard let last = self.last, let change = Self.change(from: last, to: summary) else { return }
+            guard let change = tracker.report(summary) else { return }
             Log.info(.session, "Network \(change == .offline ? "went away" : "changed (now \(summary.primary ?? "?"))")")
             onChange(change)
         }

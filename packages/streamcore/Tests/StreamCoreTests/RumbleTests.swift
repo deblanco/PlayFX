@@ -37,38 +37,52 @@ import Testing
 
     @Test func hapticsRumbleEndsWhenTheHapticsStop() {
         // The console sends nothing (not silence) once a haptic effect ends: the rumble must end anyway.
-        let rumble = Rumble()
+        let clock = TestClock()
+        let rumble = Rumble(now: { clock.now })
         rumble.applyHaptics(left: 200, right: 100)
         #expect(rumble.levels == .init(left: 200, right: 100))
-        Thread.sleep(forTimeInterval: Rumble.hapticsTimeout + 0.1)
+        clock.advance(Rumble.hapticsTimeout / 2)
+        rumble.checkHapticsTimeout()
+        #expect(rumble.levels == .init(left: 200, right: 100)) // not due yet
+        clock.advance(Rumble.hapticsTimeout / 2)
+        rumble.checkHapticsTimeout()
         #expect(rumble.levels == .init(left: 0, right: 0))
     }
 
     @Test func hapticsRumbleLastsWhileItKeepsComing() {
-        let rumble = Rumble()
-        var lastRefresh = ProcessInfo.processInfo.systemUptime
+        let clock = TestClock()
+        let rumble = Rumble(now: { clock.now })
         for _ in 0..<8 { // refreshed every 50 ms, as the shim does, for 0.4 s: longer than the timeout
             rumble.applyHaptics(left: 120, right: 0)
-            lastRefresh = ProcessInfo.processInfo.systemUptime
-            Thread.sleep(forTimeInterval: 0.05)
-        }
-        let levels = rumble.levels
-        // Only meaningful when the last sleep stayed under the timeout: on CI's loaded VM one 50 ms sleep took longer.
-        if ProcessInfo.processInfo.systemUptime - lastRefresh < Rumble.hapticsTimeout {
-            #expect(levels == .init(left: 120, right: 0))
+            #expect(rumble.levels == .init(left: 120, right: 0)) // applied (at this time on the clock)
+            clock.advance(0.05)
+            rumble.checkHapticsTimeout()
+            #expect(rumble.levels == .init(left: 120, right: 0))
         }
         rumble.applyHaptics(left: 0, right: 0) // a silent packet stops it at once
         #expect(rumble.levels == .init(left: 0, right: 0))
     }
 
     @Test func theConsolesOwnRumbleDoesNotExpire() {
-        let rumble = Rumble()
+        let clock = TestClock()
+        let rumble = Rumble(now: { clock.now })
         rumble.applyHaptics(left: 90, right: 0)
         rumble.apply(left: 60, right: 30) // the console's rumble takes over: it lasts until the console ends it
-        Thread.sleep(forTimeInterval: Rumble.hapticsTimeout + 0.1)
+        clock.advance(Rumble.hapticsTimeout + 0.1)
+        rumble.checkHapticsTimeout()
         #expect(rumble.levels == .init(left: 60, right: 30))
         #expect(!Rumble.hapticsExpired(until: nil, now: 100))
         #expect(Rumble.hapticsExpired(until: 1, now: 1) && !Rumble.hapticsExpired(until: 2, now: 1))
+    }
+
+    @Test func theTimerEndsHapticsRumbleOnItsOwn() async {
+        // The real timer, with the clock already past the timeout: its check ends the rumble whenever it runs.
+        let clock = TestClock()
+        let rumble = Rumble(now: { clock.now })
+        rumble.applyHaptics(left: 200, right: 100)
+        #expect(rumble.levels == .init(left: 200, right: 100)) // applied before the clock moves
+        clock.advance(Rumble.hapticsTimeout)
+        #expect(await waitUntil { rumble.levels == .init(left: 0, right: 0) })
     }
 
     @Test func noControllersIsANoOp() {

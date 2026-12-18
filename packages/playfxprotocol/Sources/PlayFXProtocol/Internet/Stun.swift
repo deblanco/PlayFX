@@ -207,16 +207,20 @@ public struct StunEnvironment: Sendable {
     public var isCancelled: @Sendable () -> Bool
     /// One line per server asked: its answer (masked address, port), or why there was none.
     public var log: @Sendable (String) -> Void
+    /// Seconds on a monotonic clock: the timeouts (and the staggering of `collectConcurrently`) are timed by it.
+    public var clock: @Sendable () -> Double
 
     public init(resolve: @escaping @Sendable (String) -> String? = { StunClient.resolveIPv4($0) }, timeout: Double = 5,
                 transactionID: @escaping @Sendable () -> [UInt8] = { (0..<12).map { _ in UInt8.random(in: 0...255) } },
                 isCancelled: @escaping @Sendable () -> Bool = { false },
-                log: @escaping @Sendable (String) -> Void = { _ in }) {
+                log: @escaping @Sendable (String) -> Void = { _ in },
+                clock: (@Sendable () -> Double)? = nil) {
         self.resolve = resolve
         self.timeout = timeout
         self.transactionID = transactionID
         self.isCancelled = isCancelled
         self.log = log
+        self.clock = clock ?? { monotonicSeconds() }
     }
 }
 
@@ -275,10 +279,10 @@ public enum StunClient {
                 environment.log("STUN \(name): the request could not be sent")
                 continue
             }
-            let deadline = monotonicSeconds() + environment.timeout
+            let deadline = environment.clock() + environment.timeout
             var answered = false
             while !environment.isCancelled() {
-                let remaining = deadline - monotonicSeconds()
+                let remaining = deadline - environment.clock()
                 if remaining <= 0 { break }
                 guard let packet = try? socket.receive(timeout: min(remaining, 0.25)) else {
                     sleepSeconds(0.01)
@@ -322,7 +326,8 @@ public enum StunClient {
             var finished = false
             init(count: Int) { entries = Array(repeating: Entry(), count: count) }
         }
-        let started = monotonicSeconds()
+        let clock = environment.clock
+        let started = clock()
         let tracker = Tracker(count: servers.count)
         let name: @Sendable (Int) -> String = { i in "\(servers[i].host):\(servers[i].port)" }
         // Every worker acts on the socket, the log and the caller's closures only while holding `tracker.lock` with
@@ -337,7 +342,7 @@ public enum StunClient {
                 defer { workers.leave() }
                 // Wait for this server's turn.
                 let due = started + Double(index) * stagger
-                while monotonicSeconds() < due {
+                while clock() < due {
                     if tracker.lock.withLock({ tracker.finished }) || environment.isCancelled() { return }
                     sleepSeconds(0.005)
                 }
@@ -355,7 +360,7 @@ public enum StunClient {
                 tracker.lock.withLock {
                     guard !tracker.finished else { return }
                     tracker.entries[index].transaction = transaction
-                    tracker.entries[index].deadline = monotonicSeconds() + environment.timeout
+                    tracker.entries[index].deadline = clock() + environment.timeout
                     if (try? socket.send(bindingRequest(transactionID: transaction), to: address, port: servers[index].port)) == nil {
                         tracker.entries[index].outcome = .failed
                         environment.log("STUN \(name(index)): the request could not be sent")
@@ -371,7 +376,7 @@ public enum StunClient {
         while !environment.isCancelled() {
             if answered().count >= wanted { break }
             // A server that has had its time is done; the loop ends when every server is.
-            let now = monotonicSeconds()
+            let now = clock()
             let allDone = tracker.lock.withLock { () -> Bool in
                 var open = false
                 for index in tracker.entries.indices {
@@ -406,7 +411,7 @@ public enum StunClient {
         _ = workers.wait(timeout: .now() + 0.25)
         let result = Array(answered().prefix(wanted))
         environment.log(String(format: "STUN: %d answer(s) of %d wanted from %d server(s) in %.1f s", result.count, wanted,
-                               servers.count, monotonicSeconds() - started))
+                               servers.count, clock() - started))
         return result
     }
 
@@ -445,23 +450,31 @@ public enum StunClient {
     /// An IPv4 address for a host name (numeric text is returned as is); nil if it doesn't resolve or `timeout` seconds
     /// pass. `getaddrinfo` can't be cancelled, so it runs on a helper thread that is abandoned on a timeout.
     public static func resolveIPv4(_ host: String, timeout: Double = 3) -> String? {
+        resolveIPv4(host, timeout: timeout, lookup: lookUpIPv4)
+    }
+
+    /// `resolveIPv4` with the blocking lookup given (tests pass one that never ends, to see the deadline hold).
+    static func resolveIPv4(_ host: String, timeout: Double, lookup: @escaping @Sendable (String) -> String?) -> String? {
         let result = Handoff<String?>(nil)
         let done = DispatchSemaphore(value: 0)
         Thread {
-            var hints = addrinfo()
-            hints.ai_family = AF_INET
-            hints.ai_socktype = SOCK_DGRAM
-            var found: UnsafeMutablePointer<addrinfo>?
-            if getaddrinfo(host, nil, &hints, &found) == 0, let first = found {
-                if let address = first.pointee.ai_addr {
-                    var storage = sockaddr_storage()
-                    memcpy(&storage, address, Int(first.pointee.ai_addrlen))
-                    result.set(SocketAddress.text(of: storage))
-                }
-                freeaddrinfo(found)
-            }
+            result.set(lookup(host))
             done.signal()
         }.start()
         return done.wait(timeout: .now() + timeout) == .success ? result.get() : nil
+    }
+
+    /// The system resolver's first IPv4 address for `host`; it may block for as long as the resolver takes.
+    private static func lookUpIPv4(_ host: String) -> String? {
+        var hints = addrinfo()
+        hints.ai_family = AF_INET
+        hints.ai_socktype = SOCK_DGRAM
+        var found: UnsafeMutablePointer<addrinfo>?
+        guard getaddrinfo(host, nil, &hints, &found) == 0, let first = found else { return nil }
+        defer { freeaddrinfo(found) }
+        guard let address = first.pointee.ai_addr else { return nil }
+        var storage = sockaddr_storage()
+        memcpy(&storage, address, Int(first.pointee.ai_addrlen))
+        return SocketAddress.text(of: storage)
     }
 }

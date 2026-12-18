@@ -3,7 +3,14 @@
 Roadmap and gap list for **PlayFX** — a macOS PS5 (and PS4) Remote Play client.
 Status legend: ✅ done · 🔶 partial · ❌ not started.
 
-Last updated 2026-12-18, after **the release keeps its debug symbols**: the shipped binary stays stripped, and each
+Last updated 2026-12-18, after **CI made deterministic**: 13 of the last 30 CI runs had failed, always in a Swift test
+that passed on a re-run. All 27 tests that failed only sometimes (in CI's history or under load) now wait on the
+event or on a clock the test moves, instead of on wall time; each passed 30 to 50 runs in a row with every core busy.
+Three were real bugs: a start that had committed could be reported as failed when a send failed right after it; a
+connection the console closed could read as an unknown error (ENODATA) instead of a disconnect; the allocation
+counter's malloc hook, in Swift, could re-enter the runtime (now plain C, `CMallocCounter`). CLAUDE.md now says CI
+must be green on every push (PlayFXProtocol 913 tests, 97.8% lines; StreamCore 559, 92.4%, 89.9% in a simulated VM).
+Before that, **the release keeps its debug symbols**: the shipped binary stays stripped, and each
 release keeps its dSYM (StreamCore's Swift included) for symbolicating crash reports, locally and through the private
 reports repo's upload script; never on the GitHub release (release script 72 checks). Before that, **anonymous crash and error reports**: crashes (from macOS's .ips files), error-level
 log entries and reports sent by hand from Settings › Diagnostics go, scrubbed, to a Cloudflare Worker (private repo
@@ -1611,6 +1618,14 @@ For users and us to debug: one scrubbed log across native, Rust and the web UI, 
 
 ---
 
+- ✅ **CI made deterministic** (2026-12-18): a survey of CI's history found 27 tests that failed only sometimes
+  (rumble timeouts, the hole-punch fakes, STUN's staggering, NW's FIN/ENODATA race, a session start racing a send
+  failure, a test engine retaining a session in its deinit, the Swift malloc hook, the haptics output unit opening
+  a real device). Each now waits on the event or a test-driven clock (STUN, control timers, rumble, haptics), and
+  the fakes follow the protocol's own rules (the hole punch's mutual check). Proved with 30 to 50 loaded runs per
+  test, both packages' full suites under load, and coverage in a simulated VM. Rule in CLAUDE.md: CI is green on
+  every push, and a test that fails sometimes is fixed, never re-run.
+
 ### From PushFPS and Veyra (2026-11-20: built overnight, then a hardware round on the PS5 the same day)
 
 Ideas from PushFPS (frame generation for console capture) and Veyra's Remote Play pull requests, plus two
@@ -1899,6 +1914,8 @@ and the network console round.
    DISCORD_WEBHOOK_URL` in playfx-reports); with a dev build, Send report… reaches the channel; then a real crash
    (`kill -SEGV` on a release build) is offered at the next launch, sent, posted and symbolicated with
    `scripts/reports.sh symbolicate`. Also a look at the Diagnostics switch and dialogs in the app. *(P1)*
-13. **App Store submission of the iPhone and iPad app**: ~~the site's Support, Privacy policy and Terms of use pages~~
+13. **CI green on every push** (made deterministic 2026-12-18): watch each run after a push; any test that fails
+   only sometimes is found and fixed at its cause before new work. *(P0, mandatory)*
+14. **App Store submission of the iPhone and iPad app**: ~~the site's Support, Privacy policy and Terms of use pages~~
    (done 2026-12-18); left: a lawyer's read of the legal pages, the privacy policy's error reports section checked
    against the iOS app if it sends reports, and the App Store badge on the site once the app is live. *(P4)*

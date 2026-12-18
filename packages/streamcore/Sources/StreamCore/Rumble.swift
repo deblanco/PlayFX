@@ -105,8 +105,15 @@ public final class Rumble {
 
     private let queue = DispatchQueue(label: "streamcore.rumble")
     private var actuators: [ObjectIdentifier: [GCHapticsLocality: Actuator]] = [:]
+    /// The clock haptics-made rumble times out on, in seconds (tests: one they move by hand).
+    private let now: @Sendable () -> TimeInterval
 
-    public init() { PadQuiet.register(self) }
+    public convenience init() { self.init(now: { ProcessInfo.processInfo.systemUptime }) }
+
+    init(now: @escaping @Sendable () -> TimeInterval) {
+        self.now = now
+        PadQuiet.register(self)
+    }
 
     /// How long haptics-made rumble lasts without a refresh. The shim repeats it every 50 ms while the
     /// console's haptics stream keeps coming; when an effect ends the console just stops sending.
@@ -142,16 +149,22 @@ public final class Rumble {
         let levels = Levels(left: left, right: right)
         queue.async { [self] in
             let silent = levels == Levels(left: 0, right: 0)
-            hapticsUntil = silent ? nil : ProcessInfo.processInfo.systemUptime + Self.hapticsTimeout
+            hapticsUntil = silent ? nil : now() + Self.hapticsTimeout
             send(levels)
             guard !silent else { return }
-            queue.asyncAfter(deadline: .now() + Self.hapticsTimeout + 0.01) { [self] in
-                guard Self.hapticsExpired(until: hapticsUntil, now: ProcessInfo.processInfo.systemUptime) else { return }
-                hapticsUntil = nil
-                send(Levels(left: 0, right: 0))
-            }
+            queue.asyncAfter(deadline: .now() + Self.hapticsTimeout + 0.01) { [self] in endHapticsIfDue() }
         }
     }
+
+    /// Ends haptics-made rumble that wasn't refreshed in time. On `queue`.
+    private func endHapticsIfDue() {
+        guard Self.hapticsExpired(until: hapticsUntil, now: now()) else { return }
+        hapticsUntil = nil
+        send(Levels(left: 0, right: 0))
+    }
+
+    /// The timer's check, run now, once what was asked so far is applied (tests, on their own clock).
+    func checkHapticsTimeout() { queue.sync { endHapticsIfDue() } }
 
     /// On `queue`.
     private func send(_ levels: Levels) {

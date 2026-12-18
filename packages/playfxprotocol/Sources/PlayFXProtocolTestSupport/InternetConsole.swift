@@ -10,9 +10,15 @@ import Foundation
 // the switch) or Takion. PSN is faked separately (the tests' `FakePSN`); these classes are what the "console" does
 // once the candidates are exchanged.
 
-/// One UDP socket on 127.0.0.1 that plays the console's side of a hole: it probes the client's candidates until the
-/// client has answered, answers the client's probes, and hands every other datagram to `onDatagram`. One thread runs
-/// it all, so whatever `onDatagram` and `perform` touch is only ever touched there.
+/// One UDP socket on 127.0.0.1 that plays the console's side of a hole: it probes the client's candidates until one
+/// of the client's sockets has answered, answers a client socket's requests only once that socket has answered one of
+/// its probes, and hands every other datagram to `onDatagram`. One thread runs it all, so whatever `onDatagram` and
+/// `perform` touch is only ever touched there.
+///
+/// Answering only after being answered makes the mutual check of holepunch.md section 5.5 hold before the client can
+/// select (its first valid response is the selection), whatever the threads' timing. Answering any socket at once let
+/// an extra socket the console never probes win the selection now and then, and the hole then failed with
+/// `consoleDidNotProbe`.
 final class PunchedUDPEndpoint: @unchecked Sendable {
     let port: UInt16
     let hashedID: [UInt8]
@@ -33,7 +39,6 @@ final class PunchedUDPEndpoint: @unchecked Sendable {
     private var running = true
     private var tasks: [() -> Void] = []
     private var clientOffer: PunchOffer?
-    private var clientAnswered = false
     private let done = DispatchSemaphore(value: 0)
 
     init(hashedID: [UInt8], sid: UInt16) throws {
@@ -113,17 +118,21 @@ final class PunchedUDPEndpoint: @unchecked Sendable {
         var buffer = [UInt8](repeating: 0, count: 8192)
         var lastRequest = 0.0
         let requestID = hex("c1c2c3c4c5")
+        // Client ports (all on 127.0.0.1) that sent a request, and those that answered one of the console's.
+        var requestSources = Set<UInt16>()
+        var answeredSources = Set<UInt16>()
         while true {
             lock.lock()
             let go = running
             let due = tasks
             tasks = []
             let offer = clientOffer
-            let answered = clientAnswered
             lock.unlock()
             for task in due { task() }
             if !go { break }
-            if probes, let offer, !answered, monotonicSeconds() - lastRequest >= 0.03 {
+            // Like a console: asks until the client has answered (a port of anyone else that answers doesn't count).
+            let clientAnswered = !requestSources.isDisjoint(with: answeredSources)
+            if probes, let offer, !clientAnswered, monotonicSeconds() - lastRequest >= 0.03 {
                 lastRequest = monotonicSeconds()
                 let request = ProbePacket.request(
                     senderHashedID: hashedID, receiverHashedID: offer.hashedID, senderSid: sid, receiverSid: offer.sid,
@@ -138,19 +147,21 @@ final class PunchedUDPEndpoint: @unchecked Sendable {
             if n < 0 { continue }
             lock.lock(); peer = from; havePeer = true; lock.unlock()
             let bytes = Array(buffer[0..<n])
+            let source = UInt16(bigEndian: from.sin_port)
             guard let probe = ProbePacket.parse(bytes) else {
                 onDatagram?(bytes)
                 continue
             }
             switch probe.kind {
             case .response:
-                lock.lock(); clientAnswered = true; lock.unlock()
+                answeredSources.insert(source)
             case .request:
                 clientRequests.with { $0.append(probe) }
-                if answers, let response = ProbePacket.response(
+                requestSources.insert(source)
+                // A console that never probes can't wait for an answer to its probes.
+                if answers, !probes || answeredSources.contains(source), let response = ProbePacket.response(
                     senderHashedID: hashedID, receiverHashedID: probe.senderHashedID, senderSid: sid,
-                    receiverSid: probe.senderSid, requestID: probe.requestID,
-                    source: ("127.0.0.1", UInt16(bigEndian: from.sin_port))) {
+                    receiverSid: probe.senderSid, requestID: probe.requestID, source: ("127.0.0.1", source)) {
                     send(response)
                 }
             }
@@ -378,8 +389,6 @@ final class RUDPConsole: @unchecked Sendable {
 
 /// A whole console for internet play: the ctrl hole's RUDP console and the data hole's Takion consoles, on loopback.
 final class InternetConsole: @unchecked Sendable {
-    static let ctrlHashedID = hex("a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3")
-    static let dataHashedID = hex("c0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3")
     static let ctrlSid: UInt16 = 0xabcd
     static let dataSid: UInt16 = 0xabce
 
@@ -388,9 +397,14 @@ final class InternetConsole: @unchecked Sendable {
     let rudp: RUDPConsole
     let stream: StreamConsole
 
+    /// The console's hashed ids, its own for each instance: the tests run side by side on one loopback, so a probe that
+    /// reaches another test's client (a port guess can hit any port) must fail that client's identity check.
+    let ctrlHashedID = (0..<20).map { _ in UInt8.random(in: 0...255) }
+    let dataHashedID = (0..<20).map { _ in UInt8.random(in: 0...255) }
+
     init(secrets: RUDPConsole.Secrets, serverType: UInt8 = 2) throws {
-        ctrlEndpoint = try PunchedUDPEndpoint(hashedID: Self.ctrlHashedID, sid: Self.ctrlSid)
-        dataEndpoint = try PunchedUDPEndpoint(hashedID: Self.dataHashedID, sid: Self.dataSid)
+        ctrlEndpoint = try PunchedUDPEndpoint(hashedID: ctrlHashedID, sid: Self.ctrlSid)
+        dataEndpoint = try PunchedUDPEndpoint(hashedID: dataHashedID, sid: Self.dataSid)
         rudp = RUDPConsole(endpoint: ctrlEndpoint, secrets: secrets)
         stream = try StreamConsole(serverType: serverType, internet: dataEndpoint)
         let stream = stream

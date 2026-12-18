@@ -84,16 +84,86 @@ import Testing
         #expect(HapticsDevices.all().allSatisfy { !$0.name.isEmpty && $0.outputChannels > 0 })
     }
 
-    @Test func opensAnOutputUnitOnARealDevice() throws {
-        // The hardware adapter, on whatever output exists (the pad's 4 channels aren't needed to open it).
-        guard let device = HapticsDevices.all().first else { return } // CI's VM may have none
+    @Test func opensAnOutputUnitForTheDeviceAndPlaysTheBuffer() throws {
+        // The hardware adapter on stand-in AudioUnit calls: what it asks CoreAudio for, in order.
+        let calls = AudioUnitCallLog()
         let buffer = HapticsBuffer()
-        buffer.append([Float](repeating: 0, count: 960))
-        let output = try #require(HapticsOutputUnit(device: device, buffer: buffer))
+        buffer.append([0.25, -0.25, 0.5, -0.5])
+        let output = try #require(HapticsOutputUnit(device: quad, buffer: buffer, calls: calls.calls))
+        #expect(calls.steps == ["make", "device 7", "format 4 ch 48000 Hz", "callback", "initialize", "start"])
+        // CoreAudio's render thread pulls the motors from the buffer through the callback.
+        let (list, release) = audioBuffers(channels: 4, frames: 2, filledWith: 9)
+        defer { release() }
+        var flags = AudioUnitRenderActionFlags()
+        var time = AudioTimeStamp()
+        let callback = try #require(calls.callback)
+        let pull = try #require(callback.inputProc), refCon = try #require(callback.inputProcRefCon)
+        #expect(pull(refCon, &flags, &time, 0, 2, list.unsafeMutablePointer) == noErr)
+        #expect(samples(list[2]) == [0.25, 0.5] && samples(list[3]) == [-0.25, -0.5] && samples(list[0]) == [0, 0])
+        #expect(pull(refCon, &flags, &time, 0, 2, nil) == noErr) // no buffers
         output.stop()
+        #expect(calls.steps.suffix(3) == ["stop", "uninitialize", "dispose"])
+    }
+
+    @Test func aUnitThatWontOpenIsGivenBack() {
+        let buffer = HapticsBuffer()
+        for (failing, given) in [("make", [String]()), ("device 7", ["dispose"]), ("format 4 ch 48000 Hz", ["dispose"]),
+                                 ("callback", ["dispose"]), ("initialize", ["dispose"]), ("start", ["uninitialize", "dispose"])] {
+            let calls = AudioUnitCallLog(failing: failing)
+            #expect(HapticsOutputUnit(device: quad, buffer: buffer, calls: calls.calls) == nil, "\(failing)")
+            let steps = calls.steps
+            #expect(steps.last(where: { !given.contains($0) }) == failing && Array(steps.suffix(given.count)) == given, "\(failing)")
+        }
+        // CoreAudio's own calls: a device that isn't there is refused at once (no device of this Mac is opened).
         let gone = HapticsOutputUnit(device: Device(id: 0xDEAD_BEEF, name: "gone", outputChannels: 4), buffer: buffer)
         gone?.stop()
-        #expect(gone == nil) // a device that isn't there
+        #expect(gone == nil)
+    }
+}
+
+/// Stand-in AudioUnit calls that log each step (and fail the one named `failing`).
+private final class AudioUnitCallLog: @unchecked Sendable {
+    private let log = OSAllocatedUnfairLock(initialState: [String]())
+    private let render = OSAllocatedUnfairLock<AURenderCallbackStruct?>(initialState: nil)
+    private let failing: String?
+    init(failing: String? = nil) { self.failing = failing }
+
+    var steps: [String] { log.withLock { $0 } }
+    var callback: AURenderCallbackStruct? { render.withLock { $0 } }
+
+    private func step(_ name: String) -> OSStatus {
+        log.withLock { $0.append(name) }
+        return name == failing ? -1 : noErr
+    }
+
+    private func make() -> AudioUnit? {
+        guard step("make") == noErr else { return nil }
+        return AudioUnit(bitPattern: 0x10) // never dereferenced: every call on it is a stand-in
+    }
+
+    private func setProperty(_ unit: AudioUnit, _ property: AudioUnitPropertyID, _ scope: AudioUnitScope,
+                             _ value: UnsafeRawPointer, _ size: UInt32) -> OSStatus {
+        switch property {
+        case kAudioOutputUnitProperty_CurrentDevice:
+            return step("device \(value.load(as: AudioDeviceID.self))")
+        case kAudioUnitProperty_StreamFormat:
+            let format = value.load(as: AudioStreamBasicDescription.self)
+            return step("format \(format.mChannelsPerFrame) ch \(Int(format.mSampleRate)) Hz")
+        case kAudioUnitProperty_SetRenderCallback:
+            let callback = value.load(as: AURenderCallbackStruct.self)
+            render.withLock { $0 = callback }
+            return step("callback")
+        default:
+            return step("property \(property)")
+        }
+    }
+
+    var calls: AudioUnitCalls {
+        AudioUnitCalls(
+            make: make, setProperty: setProperty,
+            initialize: { _ in self.step("initialize") }, start: { _ in self.step("start") },
+            stop: { _ in self.step("stop") }, uninitialize: { _ in self.step("uninitialize") },
+            dispose: { _ in self.step("dispose") })
     }
 }
 
@@ -395,7 +465,7 @@ extension Serial {
             try withStandIns {
                 var options = StreamSession.Options()
                 options.audio = false
-                let session = try StreamSession(credentials: fakeCredentials(address: "192.0.2.1"), options: options)
+                let (session, _) = try FakeStreamEngine.session(options: options)
                 defer { session.stop() }
                 let frame = [Int16](repeating: 500, count: 60)
                 // No pad: not played, so the shim makes rumble from it (the pad's own path is tested above).

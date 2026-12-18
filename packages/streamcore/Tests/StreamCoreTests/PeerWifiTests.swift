@@ -66,6 +66,7 @@ extension Serial {
             #expect(script.contains("with prompt \"PlayFX wants to pause AirDrop and Handoff"))
             #expect(script.contains("[ -e \(fixture.marker) ]"))
             #expect(script.contains("/bin/kill -0 \(getpid())"))
+            #expect(script.contains("/sbin/ifconfig awdl0 down") && script.contains("/sbin/ifconfig awdl0 up"))
             #expect(script.contains("> /dev/null 2>&1 &\"")) // in the background, so the prompt returns
             // Already paused: no second prompt.
             #expect(PeerWifi.pause() == .done)
@@ -167,44 +168,74 @@ extension Serial {
             #expect(PeerWifi.state == .absent)
         }
 
-        @Test func theHelperStopsOnceTheMarkerIsGone() throws {
-            // The real helper, without root: ifconfig refuses, which is harmless here; what matters is
-            // that the loop ends when the marker goes.
-            let fixture = Fixture()
-            FileManager.default.createFile(atPath: fixture.marker, contents: nil)
-            let helper = Process()
-            helper.executableURL = URL(fileURLWithPath: "/bin/sh")
-            helper.arguments = ["-c", PeerWifi.helperCommand(marker: fixture.marker, pid: getpid())]
-            helper.standardError = FileHandle.nullDevice
-            helper.standardOutput = FileHandle.nullDevice
-            try helper.run()
-            Thread.sleep(forTimeInterval: 0.3)
-            #expect(helper.isRunning) // keeping it off
-            try FileManager.default.removeItem(atPath: fixture.marker)
-            let deadline = Date().addingTimeInterval(2)
-            while helper.isRunning, Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
-            #expect(!helper.isRunning)
-            if helper.isRunning { helper.terminate() }
+        /// The real helper loop, without root, switching a stand-in `ifconfig` that logs what it's asked: the loop
+        /// is seen keeping AWDL off (two rounds), then ending by itself and switching it back on. Each wait is
+        /// bounded, so a helper that stops at once or never stops fails instead of passing or hanging.
+        final class Helper {
+            let log = FileManager.default.temporaryDirectory.appendingPathComponent("playfx-awdl-log-\(UUID().uuidString)").path
+            let tool = FileManager.default.temporaryDirectory.appendingPathComponent("playfx-ifconfig-\(UUID().uuidString)").path
+            let process = Process()
+
+            init(marker: String, pid: Int32) throws {
+                try "#!/bin/sh\necho \"$*\" >> \(log)\n".write(toFile: tool, atomically: true, encoding: .utf8)
+                try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: tool)
+                process.executableURL = URL(fileURLWithPath: "/bin/sh")
+                process.arguments = ["-c", PeerWifi.helperCommand(marker: marker, pid: pid, ifconfig: tool)]
+                process.standardError = FileHandle.nullDevice
+                process.standardOutput = FileHandle.nullDevice
+                try process.run()
+            }
+
+            deinit {
+                if process.isRunning { process.terminate() }
+                try? FileManager.default.removeItem(atPath: log)
+                try? FileManager.default.removeItem(atPath: tool)
+            }
+
+            /// What the stand-in was asked, in order.
+            var calls: [String] {
+                ((try? String(contentsOfFile: log, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
+            }
+
+            /// Waits until the loop has switched AWDL off twice: it went round once and came back for more.
+            func keepsItOff() async -> Bool {
+                await waitUntil { calls.count >= 2 || !process.isRunning } && calls.count >= 2
+            }
+
+            /// Waits until the helper has ended.
+            func ends() async -> Bool { await waitUntil { !process.isRunning } }
         }
 
-        @Test func theHelperStopsWhenPlayFXIsGone() throws {
+        @Test func theHelperStopsOnceTheMarkerIsGone() async throws {
             let fixture = Fixture()
             FileManager.default.createFile(atPath: fixture.marker, contents: nil)
-            // A process that has already ended stands in for PlayFX after a quit or a crash.
-            let ended = Process()
-            ended.executableURL = URL(fileURLWithPath: "/usr/bin/true")
-            try ended.run()
-            ended.waitUntilExit()
-            let helper = Process()
-            helper.executableURL = URL(fileURLWithPath: "/bin/sh")
-            helper.arguments = ["-c", PeerWifi.helperCommand(marker: fixture.marker, pid: ended.processIdentifier)]
-            helper.standardError = FileHandle.nullDevice
-            helper.standardOutput = FileHandle.nullDevice
-            try helper.run()
-            let deadline = Date().addingTimeInterval(2)
-            while helper.isRunning, Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
-            #expect(!helper.isRunning)
-            if helper.isRunning { helper.terminate() }
+            let helper = try Helper(marker: fixture.marker, pid: getpid())
+            #expect(await helper.keepsItOff())
+            #expect(helper.process.isRunning) // the marker is there and we're alive: it keeps going
+            try FileManager.default.removeItem(atPath: fixture.marker)
+            #expect(await helper.ends())
+            let calls = helper.calls
+            #expect(calls.dropLast().allSatisfy { $0 == "awdl0 down" } && calls.last == "awdl0 up")
+        }
+
+        @Test func theHelperStopsWhenPlayFXIsGone() async throws {
+            let fixture = Fixture()
+            FileManager.default.createFile(atPath: fixture.marker, contents: nil)
+            // A process of ours stands in for PlayFX; ending it is PlayFX quitting or crashing. (Its ID isn't given
+            // to another process this soon: macOS hands IDs out in order and only reuses one after wrapping round.)
+            let playFX = Process()
+            playFX.executableURL = URL(fileURLWithPath: "/bin/sleep")
+            playFX.arguments = ["600"]
+            try playFX.run()
+            defer { if playFX.isRunning { playFX.terminate() } }
+            let helper = try Helper(marker: fixture.marker, pid: playFX.processIdentifier)
+            #expect(await helper.keepsItOff())
+            #expect(helper.process.isRunning)
+            playFX.terminate()
+            #expect(await waitUntil { !playFX.isRunning }) // ended and reaped: no process has its ID now
+            #expect(await helper.ends()) // by itself, the marker still there
+            #expect(FileManager.default.fileExists(atPath: fixture.marker))
+            #expect(helper.calls.last == "awdl0 up")
         }
 
         @Test func bridgeReportsAndToggles() throws {

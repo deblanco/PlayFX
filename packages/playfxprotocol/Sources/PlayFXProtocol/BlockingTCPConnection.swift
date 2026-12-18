@@ -1,6 +1,7 @@
 import Dispatch
 import Foundation
 import Network
+import os
 
 /// A blocking TCP connection, small enough for tests to replace with a fake that injects failures.
 protocol BlockingTCPConnection: AnyObject {
@@ -39,6 +40,8 @@ private final class Pending<T: Sendable>: @unchecked Sendable {
 final class NWBlockingTCPConnection: BlockingTCPConnection, @unchecked Sendable {
     private let connection: NWConnection
     private let queue = DispatchQueue(label: "PlayFXProtocol.tcp")
+    /// The peer closed its side: every later receive is the end of the stream.
+    private let streamEnded = OSAllocatedUnfairLock(initialState: false)
 
     init(host: String, port: UInt16) throws {
         guard let port = NWEndpoint.Port(rawValue: port), !host.isEmpty else { throw FailureKind.badAddress }
@@ -84,11 +87,16 @@ final class NWBlockingTCPConnection: BlockingTCPConnection, @unchecked Sendable 
     }
 
     func receive(maximum: Int, timeout: Double) throws -> [UInt8] {
+        // The peer's FIN can come with the last bytes: Network.framework then hands them over with `isComplete` set, and
+        // a further receive fails with ENODATA instead of reporting the end again. So the end is remembered here.
+        if streamEnded.withLock({ $0 }) { return [] }
         let pending = Pending<[UInt8]>()
-        connection.receive(minimumIncompleteLength: 1, maximumLength: maximum) { data, _, _, error in
+        let streamEnded = streamEnded
+        connection.receive(minimumIncompleteLength: 1, maximumLength: maximum) { data, _, isComplete, error in
             if let error {
                 pending.complete(.failure(Self.failure(error)))
             } else {
+                if isComplete { streamEnded.withLock { $0 = true } }
                 pending.complete(.success(data.map { Array($0) } ?? []))
             }
         }

@@ -23,7 +23,9 @@ let package = Package(
             sources: ["src/secp256k1.c", "src/precomputed_ecmult.c", "src/precomputed_ecmult_gen.c"],
             publicHeadersPath: "include",
             cSettings: [.define("ENABLE_MODULE_ECDH", to: "1"), .unsafeFlags(["-w"])]),
-        .target(name: "PlayFXProtocol", dependencies: ["CSecp256k1"]),
+        // Counts allocations through libmalloc's `malloc_logger`, in plain C (the hook runs inside every malloc).
+        .target(name: "CMallocCounter"),
+        .target(name: "PlayFXProtocol", dependencies: ["CSecp256k1", "CMallocCounter"]),
         .executableTarget(name: "pfxp", dependencies: ["PlayFXProtocol"]),
         .target(
             name: "PlayFXProtocolTestSupport", dependencies: ["PlayFXProtocol"],
@@ -31,7 +33,7 @@ let package = Package(
         // swift-testing ships with the Command Line Tools as a framework outside the default search
         // paths, and its Foundation cross-import overlay has no module there, so overlays are off.
         .testTarget(
-            name: "PlayFXProtocolTests", dependencies: ["PlayFXProtocol", "PlayFXProtocolTestSupport"],
+            name: "PlayFXProtocolTests", dependencies: ["PlayFXProtocol", "PlayFXProtocolTestSupport", "CMallocCounter"],
             swiftSettings: [.unsafeFlags(["-F", cltFrameworks, "-Xfrontend", "-disable-cross-import-overlays"])],
             linkerSettings: [.unsafeFlags(["-F", cltFrameworks, "-Xlinker", "-rpath", "-Xlinker", cltFrameworks])]),
     ]

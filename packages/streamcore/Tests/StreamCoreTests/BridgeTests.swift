@@ -23,6 +23,32 @@ private func json<T: Encodable>(_ v: T) -> String { String(decoding: try! JSONEn
 private let receivedEvents = LockedLines()
 private let receivedLogs = LockedLines()
 
+/// Fake engines for the bridge's sessions, kept in the order they were made: nothing reaches the network, and a
+/// session ends only when the test (or a stop) ends it.
+private final class FakeEngines: @unchecked Sendable {
+    private let made = OSAllocatedUnfairLock<[FakeStreamEngine]>(initialState: [])
+    var all: [FakeStreamEngine] { made.withLock { $0 } }
+    var factory: StreamEngineFactory {
+        { config, sink in
+            let engine = FakeStreamEngine(config: config, sink: sink)
+            self.made.withLock { $0.append(engine) }
+            return engine
+        }
+    }
+}
+
+/// Blocks the calling thread (main, in the tests that keep main busy on purpose) until `semaphore` is signalled;
+/// false if it isn't within 10 s, so a regression that would leave main waiting for good fails instead of hanging.
+private func block(until semaphore: DispatchSemaphore) -> Bool { semaphore.wait(timeout: .now() + 10) == .success }
+
+/// Runs `body` with the bridge's sessions on fake engines.
+@MainActor private func withFakeEngines<T>(_ body: (FakeEngines) async throws -> T) async rethrows -> T {
+    let engines = FakeEngines()
+    sessionEngine = engines.factory
+    defer { sessionEngine = PlayFXEngine.factory }
+    return try await body(engines)
+}
+
 extension Serial {
     @Suite struct BridgeTests {
         @Test func logsReachTheHostScrubbed() {
@@ -39,7 +65,7 @@ extension Serial {
             #expect(mine == ["2 psn refresh failed: refresh_token=<redacted>", "0 session detailed now"])
         }
 
-        @Test func blockingCallsReturnOrGiveUpAndCancel() throws {
+        @Test func blockingCallsReturnOrGiveUpAndCancel() async throws {
             #expect(try blocking(timedOut: "late") { 42 }.get() == 42)
             #expect(throws: ConsoleError.self) { try blocking(timedOut: "late") { throw ConsoleError.message("no") }.get() }
             // Too slow: the caller gets the timeout, and the work is cancelled, not left to finish later.
@@ -50,8 +76,7 @@ extension Serial {
             }
             #expect(throws: (any Error).self) { try slow.get() }
             if case .failure(let error) = slow { #expect(error.localizedDescription == "late") }
-            Thread.sleep(forTimeInterval: 0.2)
-            #expect(cancelled.withLock { $0 })
+            #expect(await waitUntil { cancelled.withLock { $0 } }) // the cancel reaches the work once it runs
         }
 
         @Test func psnURLs() throws {
@@ -192,64 +217,71 @@ extension Serial {
             broken.rpKey = "AAAA"
             #expect(try call(sc_session_start, #"{"credentials":\#(json(broken))}"#)["error"] as? String == "Invalid console credentials")
 
-            var options = StreamSession.Options()
-            options.audio = false
-            let request = #"{"credentials":\#(json(fakeCredentials())),"options":\#(json(options))}"#
-            #expect(!keepingAwake)
-            #expect(try call(sc_session_start, request)["ok"] as? Bool == true)
-            #expect(keepingAwake) // no sleeping mid-stream
-            let stats = try object(sc_session_stats())
-            #expect(stats["active"] as? Bool == true && stats["framesDecoded"] as? Int == 0)
-            #expect(stats["rttMs"] as? Double == 0) // not measured until connected
-            #expect(stats["reorderWaitMs"] as? Double == 0 && stats["reorderHolesLost"] as? Int == 0) // nor the reorder wait
-            "1234".withCString(sc_session_set_login_pin)
+            try await withFakeEngines { (engines: FakeEngines) async throws in
+                var options = StreamSession.Options()
+                options.audio = false
+                let request = #"{"credentials":\#(json(fakeCredentials())),"options":\#(json(options))}"#
+                #expect(!keepingAwake)
+                #expect(try call(sc_session_start, request)["ok"] as? Bool == true)
+                #expect(keepingAwake) // no sleeping mid-stream
+                let first = try #require(engines.all.last)
+                #expect(first.config.host == "127.0.0.1" && first.config.height == options.height)
+                let stats = try object(sc_session_stats())
+                #expect(stats["active"] as? Bool == true && stats["framesDecoded"] as? Int == 0)
+                #expect(stats["rttMs"] as? Double == 0) // not measured until connected
+                #expect(stats["reorderWaitMs"] as? Double == 0 && stats["reorderHolesLost"] as? Int == 0) // nor the reorder wait
+                "1234".withCString(sc_session_set_login_pin)
+                #expect(first.commands == [.loginPin("1234")])
 
-            // Loopback has no console: the session quits with an error event.
-            #expect(await waitUntil { receivedEvents.lines.contains { $0.contains(#""type":"quit""#) } })
-            // The quit handler stops the session on the main queue, keeping the last frame up.
-            #expect(await waitUntil { (try? object(sc_session_stats())["active"] as? Bool) == false })
-            if let r = renderer { #expect(r.showsTestPattern) } // no frame ever came: the backdrop kept moving
-            #expect(!keepingAwake) // the session ended
-            sc_session_stop() // the host went home: idle pattern back
-            if let r = renderer { #expect(r.showsTestPattern) }
+                // The console doesn't answer: the session quits with an error event.
+                first.send(.quit(reason: "The PS5 didn't answer", error: true, kind: .final))
+                #expect(receivedEvents.lines.contains { $0.contains(#""type":"quit""#) && $0.contains(#""error":true"#) })
+                // The quit handler stops the session on the main queue, keeping the last frame up.
+                #expect(await waitUntil { (try? object(sc_session_stats())["active"] as? Bool) == false })
+                #expect(first.commands.last == .stop)
+                if let r = renderer { #expect(r.showsTestPattern) } // no frame ever came: the backdrop kept moving
+                #expect(!keepingAwake) // the session ended
+                sc_session_stop() // the host went home: idle pattern back
+                if let r = renderer { #expect(r.showsTestPattern) }
 
-            // Only the current session's events reach the host: not the "Stopped" quit of one that was
-            // replaced (the UI ended the new stream on it), nor that of one the host stopped.
-            let silent = fakeCredentials(address: "192.0.2.1") // TEST-NET: never answers
-            let quiet = #"{"credentials":\#(json(silent)),"options":\#(json(options))}"#
-            receivedEvents.clear()
-            #expect(try call(sc_session_start, quiet)["ok"] as? Bool == true)
-            #expect(try call(sc_session_start, quiet)["ok"] as? Bool == true) // replaces the first
-            sc_session_stop()
-            try await Task.sleep(for: .milliseconds(300))
-            #expect(!receivedEvents.lines.contains { $0.contains(#""type":"quit""#) })
+                // Only the current session's events reach the host: not the "Stopped" quit of one that was
+                // replaced (the UI ended the new stream on it), nor that of one the host stopped.
+                receivedEvents.clear()
+                #expect(try call(sc_session_start, request)["ok"] as? Bool == true)
+                #expect(try call(sc_session_start, request)["ok"] as? Bool == true) // replaces the first
+                sc_session_stop()
+                // Each engine delivered its "Stopped" quit before its stop returned: all of them are in by now.
+                #expect(engines.all.suffix(2).allSatisfy { $0.isStopped })
+                #expect(!receivedEvents.lines.contains { $0.contains(#""type":"quit""#) })
 
-            // A quit's late cleanup must not end a session started after it.
-            #expect(try call(sc_session_start, request)["ok"] as? Bool == true)
-            weak let started = session
-            let stale = try StreamSession(credentials: fakeCredentials(), options: options)
-            cleanUpAfterQuit(of: stale)
-            #expect(try object(sc_session_stats())["active"] as? Bool == true)
-            stale.stop()
-            sc_session_stop()
-            // Nothing keeps a stopped session alive (its event handler must not retain it).
-            #expect(await waitUntil { started == nil })
+                // A quit's late cleanup must not end a session started after it.
+                #expect(try call(sc_session_start, request)["ok"] as? Bool == true)
+                weak let started = session
+                let (stale, _) = try FakeStreamEngine.session(options: options)
+                cleanUpAfterQuit(of: stale)
+                #expect(try object(sc_session_stats())["active"] as? Bool == true)
+                stale.stop()
+                sc_session_stop()
+                // Nothing keeps a stopped session alive (its event handler must not retain it).
+                #expect(await waitUntil { started == nil })
+            }
             window.close()
         }
 
-        @Test @MainActor func touchpadTouchesApplyToThePlayingStreamAndLaterOnes() throws {
+        @Test @MainActor func touchpadTouchesApplyToThePlayingStreamAndLaterOnes() async throws {
             defer { sc_set_touchpad_touches(true) }
             sc_set_touchpad_touches(false) // no stream: kept for the next one
             #expect(!touchpadTouches && input == nil)
             var options = StreamSession.Options()
             options.audio = false
-            let silent = fakeCredentials(address: "192.0.2.1") // TEST-NET: never answers
-            let request = #"{"credentials":\#(json(silent)),"options":\#(json(options))}"#
-            #expect(try call(sc_session_start, request)["ok"] as? Bool == true)
-            #expect(input?.sendsTouches == false)
-            sc_set_touchpad_touches(true) // live, no reconnect
-            #expect(input?.sendsTouches == true)
-            sc_session_stop()
+            let request = #"{"credentials":\#(json(fakeCredentials())),"options":\#(json(options))}"#
+            try await withFakeEngines { (_: FakeEngines) async throws in
+                #expect(try call(sc_session_start, request)["ok"] as? Bool == true)
+                #expect(input?.sendsTouches == false)
+                sc_set_touchpad_touches(true) // live, no reconnect
+                #expect(input?.sendsTouches == true)
+                sc_session_stop()
+            }
             #expect(input == nil && touchpadTouches)
         }
 
@@ -261,10 +293,12 @@ extension Serial {
             #expect(await waitUntil { free.withLock { $0 } != nil })
             #expect(free.withLock { $0 } == 8)
             // Main busy longer than the wait: nil, instead of waiting for good (a test process's main, or a stuck one).
-            let busy = OSAllocatedUnfairLock<(done: Bool, value: Int?)>(initialState: (false, nil))
-            Thread { let v = readOnMain(timeout: 0.05) { 9 }; busy.withLock { $0 = (true, v) } }.start()
-            Thread.sleep(forTimeInterval: 0.3)
-            #expect(busy.withLock { $0.done } && busy.withLock { $0.value } == nil)
+            // Main waits for the other thread's read to return, so it can't answer it: the read gives up at its bound.
+            let busy = OSAllocatedUnfairLock<Int?>(initialState: nil)
+            let returned = DispatchSemaphore(value: 0)
+            Thread { let v = readOnMain(timeout: 0.05) { 9 }; busy.withLock { $0 = v }; returned.signal() }.start()
+            #expect(block(until: returned))
+            #expect(busy.withLock { $0 } == nil)
             await MainActor.run {} // let the late read run
         }
 
@@ -273,14 +307,20 @@ extension Serial {
             // the session is taken on main, so a stop main is in the middle of wins, and nothing is tested.
             var options = StreamSession.Options()
             options.audio = false
-            let silent = fakeCredentials(address: "192.0.2.1") // TEST-NET: never answers
-            #expect(try call(sc_session_start, #"{"credentials":\#(json(silent)),"options":\#(json(options))}"#)["ok"] as? Bool == true)
-            let answer = OSAllocatedUnfairLock<String?>(initialState: nil)
-            Thread { let text = take(sc_latency_test(1)); answer.withLock { $0 = text } }.start()
-            Thread.sleep(forTimeInterval: 0.2) // main is busy: the HTTP thread has asked for the session by now
-            sc_session_stop()
-            #expect(await waitUntil { answer.withLock { $0 } != nil })
-            #expect(answer.withLock { $0 } == #"{"error":"No stream to test"}"#)
+            try await withFakeEngines { (_: FakeEngines) async throws in
+                #expect(try call(sc_session_start, #"{"credentials":\#(json(fakeCredentials())),"options":\#(json(options))}"#)["ok"] as? Bool == true)
+                let answer = OSAllocatedUnfairLock<String?>(initialState: nil)
+                let posted = DispatchSemaphore(value: 0)
+                mainReadPosted = { posted.signal() }
+                defer { mainReadPosted = {} }
+                Thread { let text = take(sc_latency_test(1)); answer.withLock { $0 = text } }.start()
+                // Main stays busy until the HTTP thread has asked main for the session and is waiting, then stops
+                // the stream: main runs the read after the stop. (A read taken off main never asks, and fails the wait.)
+                #expect(block(until: posted))
+                sc_session_stop()
+                #expect(await waitUntil { answer.withLock { $0 } != nil })
+                #expect(answer.withLock { $0 } == #"{"error":"No stream to test"}"#)
+            }
         }
     }
 }

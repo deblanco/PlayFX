@@ -10,6 +10,8 @@ import AppKit
 
 private(set) var renderer: StreamRenderer? // internal for tests
 private(set) var session: StreamSession? // internal for tests
+/// The engine the sessions started here run on (tests: a stand-in, so nothing reaches the network).
+var sessionEngine: StreamEngineFactory = PlayFXEngine.factory
 /// Held while a session runs, so neither the Mac nor its display sleeps mid-game.
 private var awakeActivity: NSObjectProtocol?
 var keepingAwake: Bool { awakeActivity != nil } // for tests
@@ -286,8 +288,10 @@ func blocking<T: Sendable>(timeout: TimeInterval = 30, timedOut: String,
         done.signal()
     }
     if done.wait(timeout: .now() + timeout) == .timedOut {
-        task.cancel()
+        // The timeout is the outcome before the cancel goes out: work that ends quickly on its cancel would otherwise
+        // get its CancellationError in first, and the caller would see that instead of `timedOut`.
         result.withLock { if $0 == nil { $0 = .failure(ConsoleError.message(timedOut)) } }
+        task.cancel()
     }
     return result.withLock { $0 ?? .failure(ConsoleError.message(timedOut)) }
 }
@@ -381,7 +385,8 @@ public func sc_session_start(_ request: UnsafePointer<CChar>) -> UnsafeMutablePo
     do {
         let r = try decode(Request.self, request)
         let s = try StreamSession(credentials: r.credentials, options: r.options ?? StreamSession.Options(),
-                                  remote: r.remote.map { StreamSession.Remote(token: $0.token, duid: $0.duid) })
+                                  remote: r.remote.map { StreamSession.Remote(token: $0.token, duid: $0.duid) },
+                                  engine: sessionEngine)
         renderer?.streamFrameRate = Double((r.options ?? StreamSession.Options()).fps)
         s.onFrame = { frame, index in renderer?.display(frame, index: index) }
         let haptics = Rumble()
@@ -498,9 +503,13 @@ func readOnMain<T>(timeout: TimeInterval = 2, _ read: @escaping () -> T) -> T? {
         box.value = read()
         done.signal()
     }
+    mainReadPosted()
     // The semaphore orders the write before this read; a late write after a timeout is never read.
     return done.wait(timeout: .now() + timeout) == .success ? box.value : nil
 }
+
+/// Called once `readOnMain` has handed its read to main, before it waits (tests: to know the read is queued).
+nonisolated(unsafe) var mainReadPosted: () -> Void = {}
 
 /// What `readOnMain` hands from main to the waiting thread (the semaphore orders the write and the read).
 private final class MainReadBox<T>: @unchecked Sendable { var value: T? }

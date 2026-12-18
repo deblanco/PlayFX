@@ -99,10 +99,10 @@ public enum PeerWifi {
     }
 
     /// What the root helper runs: keep AWDL off while the marker exists and PlayFX (`pid`) is alive, then
-    /// switch it back on.
-    static func helperCommand(marker: String, pid: Int32) -> String {
-        "while [ -e \(marker) ] && /bin/kill -0 \(pid) 2>/dev/null; do /sbin/ifconfig \(interface) down; /bin/sleep 0.5; done; "
-            + "/sbin/ifconfig \(interface) up"
+    /// switch it back on. `ifconfig` is the tool that switches it (tests: a stand-in that logs what it's asked).
+    static func helperCommand(marker: String, pid: Int32, ifconfig: String = "/sbin/ifconfig") -> String {
+        "while [ -e \(marker) ] && /bin/kill -0 \(pid) 2>/dev/null; do \(ifconfig) \(interface) down; /bin/sleep 0.5; done; "
+            + "\(ifconfig) \(interface) up"
     }
 
     /// The AppleScript that asks for the password and starts the helper in the background as root.

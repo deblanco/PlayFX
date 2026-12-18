@@ -151,7 +151,8 @@ final class PlayFXHarness: @unchecked Sendable {
     /// `onEvent` runs inside each `deliver` (with the engine, once it exists), before the engine starts connecting.
     init(console: StreamConsole? = nil, config: StreamEngineConfig = PlayFXHarness.config(),
          onEvent: (@Sendable (CoreSession.Event, PlayFXEngine) -> Void)? = nil, sinkReady: ((RecordingSink) -> Void)? = nil,
-         tweak: @escaping @Sendable (inout StreamEnvironment) -> Void = { _ in }) throws {
+         tweak: @escaping @Sendable (inout StreamEnvironment) -> Void = { _ in },
+         nowMicros: @escaping @Sendable () -> UInt64 = { DispatchTime.now().uptimeNanoseconds / 1000 }) throws {
         let console = try console ?? StreamConsole()
         self.console = console
         sinkReady?(sink)
@@ -170,7 +171,7 @@ final class PlayFXHarness: @unchecked Sendable {
             box.withLock { $0 = session }
             return session
         }
-        engine = try PlayFXEngine(config: config, sink: sink, start: starter)
+        engine = try PlayFXEngine(config: config, sink: sink, start: starter, nowMicros: nowMicros)
         engineBox.withLock { $0 = engine }
     }
 

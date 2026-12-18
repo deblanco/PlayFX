@@ -183,13 +183,15 @@ final class FakeGateway: @unchecked Sendable {
 
     @Test func nobodyAnswering() throws {
         let silent = try loopbackSocket()
+        // The search waits for answers for `searchWait`, not for the whole discovery limit: every wait on the socket
+        // fits in the 0.2 s.
+        let waits = Locked<[Double]>([])
         var environment = UPnPEnvironment(
-            makeSocket: { try loopbackSocket() }, ssdpHost: "127.0.0.1", ssdpPort: silent.localPort, searchWait: 0.2,
-            discoveryLimit: 1, http: LoopbackGuardedHTTP(), localAddress: { _ in "192.168.1.20" },
-            acceptsGatewayAddress: { _ in true })
-        let start = monotonicSeconds()
+            makeSocket: { WaitRecordingSocket(try loopbackSocket(), waits: waits) }, ssdpHost: "127.0.0.1",
+            ssdpPort: silent.localPort, searchWait: 0.2, discoveryLimit: 600, http: LoopbackGuardedHTTP(),
+            localAddress: { _ in "192.168.1.20" }, acceptsGatewayAddress: { _ in true })
         #expect(UPnPGateway.discover(environment: environment) == nil)
-        #expect(monotonicSeconds() - start < 1.5)
+        #expect(!waits.with { $0.isEmpty } && waits.with { $0.allSatisfy { $0 <= 0.2 } })
         // A socket that can't be made, and a cancelled search, find nothing either.
         environment.makeSocket = { throw FailureKind.permissionDenied }
         #expect(UPnPGateway.discover(environment: environment) == nil)
@@ -307,19 +309,27 @@ final class FakeGateway: @unchecked Sendable {
 
     /// One stalling device mustn't starve the real gateway: each exchange is cut to what is left.
     @Test func aStallingDeviceDoesNotStarveTheGateway() throws {
+        // The device never answers (until the test ends) and the discovery limit is 10 minutes: the real gateway is
+        // reached in the test's time only if the stalled exchange is cut at `httpTimeout`.
+        let release = Locked(false)
         let stall = try LoopbackHTTPServer { _ in
-            sleepSeconds(2.5)
+            while !release.with({ $0 }) { sleepSeconds(0.01) }
             return httpResponse(body: "late")
         }
-        defer { stall.stop() }
+        defer {
+            release.with { $0 = true }
+            stall.stop()
+        }
         let gateway = try FakeGateway(locations: { ["http://127.0.0.1:\(stall.port)/slow.xml", "http://127.0.0.1:\($0)/rootDesc.xml"] })
         defer { gateway.stop() }
         var environment = gateway.environment()
         environment.httpTimeout = 0.4
-        environment.discoveryLimit = 3
-        let start = monotonicSeconds()
-        #expect(UPnPGateway.discover(environment: environment) != nil)
-        #expect(monotonicSeconds() - start < 2.5)
+        environment.discoveryLimit = 600
+        let found = Locked<Bool?>(nil)
+        let finalEnvironment = environment
+        Thread { found.with { $0 = UPnPGateway.discover(environment: finalEnvironment) != nil } }.start()
+        #expect(eventually(60) { found.with { $0 } != nil }, "the stalled device held the discovery up")
+        #expect(found.with { $0 } == true)
     }
 
     @Test func parsesDescriptions() {
@@ -425,4 +435,23 @@ final class FakeGateway: @unchecked Sendable {
         #expect(IPv4Text.isNotRoutable("not an ip") && !IPv4Text.isNotRoutable("198.51.100.9") && !IPv4Text.isNotRoutable("203.0.113.5"))
         #expect(IPv4Text.isLAN("127.0.0.1", loopback: true) && !IPv4Text.isLAN("127.0.0.1"))
     }
+}
+
+/// Passes everything through and records how long each receive was allowed to wait.
+private final class WaitRecordingSocket: UDPPunchSocket, @unchecked Sendable {
+    let inner: any UDPPunchSocket
+    let waits: Locked<[Double]>
+    init(_ inner: any UDPPunchSocket, waits: Locked<[Double]>) {
+        self.inner = inner
+        self.waits = waits
+    }
+    var localPort: UInt16 { inner.localPort }
+    func send(_ bytes: [UInt8], to host: String, port: UInt16) throws { try inner.send(bytes, to: host, port: port) }
+    func receive(timeout: Double) throws -> UDPPacket? {
+        waits.with { $0.append(timeout) }
+        return try inner.receive(timeout: timeout)
+    }
+    func connect(host: String, port: UInt16) throws { try inner.connect(host: host, port: port) }
+    func setTimeToLive(_ ttl: Int) throws { try inner.setTimeToLive(ttl) }
+    func close() { inner.close() }
 }

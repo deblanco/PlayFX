@@ -2,35 +2,25 @@ import Darwin
 import Foundation
 import Testing
 
+import CMallocCounter
+
 @testable import PlayFXProtocol
 @testable import PlayFXProtocolTestSupport
 
-// Allocation counting through libmalloc's `malloc_logger` hook: it is called for every malloc, calloc, realloc
-// and free on every thread, so the hook filters on the calling thread and counts allocation events only.
+// Allocation counting through libmalloc's `malloc_logger` hook (CMallocCounter): it is called for every malloc, calloc,
+// realloc and free on every thread, so the hook counts allocation events of the calling thread only. It is written in C:
+// a Swift hook reaches the Swift runtime from inside malloc, which can recurse into the hook (SIGBUS on the stack guard).
 // (`malloc_zone_statistics` can't show this: it reports blocks in use, and a block allocated and freed within
 // one packet nets to zero.)
 
-nonisolated(unsafe) private var countedThread: mach_port_t = 0
-nonisolated(unsafe) private var countedAllocations = 0
-
-private let mallocLogger: @convention(c) (UInt32, UInt, UInt, UInt, UInt, UInt32) -> Void = { type, _, _, _, _, _ in
-    // stack_logging_type_alloc = 2 (malloc/calloc/realloc), dealloc = 4.
-    if type & 2 != 0 && pthread_mach_thread_np(pthread_self()) == countedThread {
-        countedAllocations += 1
-    }
-}
-
 /// Runs `body` and returns how many allocations the calling thread made, or nil if the hook isn't available.
 func countAllocations(_ body: () -> Void) -> Int? {
-    guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "malloc_logger") else { return nil }
-    let slot = symbol.assumingMemoryBound(to: (@convention(c) (UInt32, UInt, UInt, UInt, UInt, UInt32) -> Void)?.self)
-    countedAllocations = 0
-    countedThread = pthread_mach_thread_np(pthread_self())
-    slot.pointee = mallocLogger
+    guard pfx_malloc_counter_available() else { return nil }
+    pfx_malloc_counter_reset()
+    pfx_malloc_counter_register_current_thread()
+    guard pfx_malloc_counter_start() else { return nil }
     body()
-    slot.pointee = nil
-    countedThread = 0
-    return countedAllocations
+    return pfx_malloc_counter_stop()
 }
 
 /// A delegate that only counts: recording packets into arrays would allocate.

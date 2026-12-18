@@ -358,10 +358,14 @@ final class EventLog: @unchecked Sendable {
     @Test func initFailures() async {
         let silent = FakeSessionConsole(initReplies: { _ in .hang })
         defer { silent.stop() }
-        let started = monotonicSeconds()
-        #expect(await Self.failure(silent, tweak: { $0.initHeaderTimeout = 0.2 }) == .noAnswer(.timeout))
-        // The 0.2 s timeout was used (the 5 s default would take 15 s); margin for a loaded parallel run.
-        #expect(monotonicSeconds() - started < 3)
+        let waits = Locked<[Double]>([])
+        #expect(await Self.failure(silent, tweak: { environment in
+            environment.initHeaderTimeout = 0.2
+            let make = environment.makeInitConnection
+            environment.makeInitConnection = { host, port in WaitRecordingConnection(try make(host, port), waits: waits) }
+        }) == .noAnswer(.timeout))
+        // The reads waited on the 0.2 s timeout, not on the 5 s default.
+        #expect(!waits.with { $0.isEmpty } && waits.with { $0.allSatisfy { $0 <= 0.2 } })
 
         let refused = FakeSessionConsole()
         refused.stop()
@@ -589,17 +593,28 @@ final class EventLog: @unchecked Sendable {
         #expect(log.all.contains(.heartbeat(count: 1)))
     }
 
+    /// Each request starts the heartbeat timeout afresh: the one before is cancelled. The timeout's timers are held by the
+    /// test (the others run as usual), so how far apart the requests come doesn't matter.
     @Test func regularHeartbeatsKeepTheChannelUp() async throws {
         let console = Self.console { peer in
-            for _ in 0..<6 { peer.send(0xfe); sleepSeconds(0.1) }
+            for _ in 0..<6 { peer.send(0xfe) }
             peer.pump()
         }
         defer { console.stop() }
         var options = ControlOptions()
-        options.heartbeatTimeout = 0.35
+        options.heartbeatTimeout = 123
+        let held = Locked<[DispatchWorkItem]>([])
         let log = EventLog()
-        let session = try await Self.start(console, options: options, log: log)
+        let session = try await Self.start(console, options: options, log: log) { environment in
+            let schedule = environment.schedule
+            environment.schedule = { queue, seconds, work in
+                if seconds == 123 { held.with { $0.append(work) } } else { schedule(queue, seconds, work) }
+            }
+        }
         #expect(await log.wait { $0.contains(.heartbeat(count: 6)) })
+        let timeouts = held.with { $0 }
+        #expect(timeouts.count == 6)
+        #expect(timeouts.dropLast().allSatisfy(\.isCancelled) && timeouts.last?.isCancelled == false)
         #expect(session.endReason == nil)
         session.stop()
         #expect(await log.waitForEnd() == .stoppedByClient)
@@ -756,4 +771,21 @@ extension Result where Failure == any Error {
         if case .failure(let error) = self { return error as? SessionError }
         return nil
     }
+}
+
+/// Passes everything through and records how long each receive was allowed to wait.
+private final class WaitRecordingConnection: BlockingTCPConnection, @unchecked Sendable {
+    let inner: BlockingTCPConnection
+    let waits: Locked<[Double]>
+    init(_ inner: BlockingTCPConnection, waits: Locked<[Double]>) {
+        self.inner = inner
+        self.waits = waits
+    }
+    func connect(timeout: Double) throws { try inner.connect(timeout: timeout) }
+    func send(_ bytes: [UInt8], timeout: Double) throws { try inner.send(bytes, timeout: timeout) }
+    func receive(maximum: Int, timeout: Double) throws -> [UInt8] {
+        waits.with { $0.append(timeout) }
+        return try inner.receive(maximum: maximum, timeout: timeout)
+    }
+    func close() { inner.close() }
 }

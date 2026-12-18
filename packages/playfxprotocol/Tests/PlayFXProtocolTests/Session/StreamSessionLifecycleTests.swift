@@ -55,17 +55,23 @@ extension StreamSessionSuites {
 
         @Test func aSendFailureRightAfterTheStreamInfoIsAnEndNotAFailedStart() async throws {
             let console = try StreamConsole()
-            let failing = Locked(false)
             console.infoScript = .afterHelloAck
-            console.beforeStreamInfo = { failing.with { $0 = true } }
             defer { console.stop() }
             let recorder = EventRecorder()
             let session = try await startSession(console, recorder: recorder) { env in
-                wrapTransport(&env, port: console.streamLink.port) { FlakyTransport($0, failing: failing) }
+                // Sends fail from the client's answer to the StreamInfo on (its ack on channel 9), the first send after
+                // the start has succeeded; the timers' sends before it go through, however long the StreamInfo takes.
+                wrapTransport(&env, port: console.streamLink.port) {
+                    FlakyTransport($0) { datagram in
+                        guard let chunk = TakionDataChunk.parse(datagram), chunk.channel == 9 else { return false }
+                        return Array(datagram[TakionDataChunk.firstMessageOffset...]) == SessionBytes.streamInfoAck
+                    }
+                }
             }
             let reason = try #require(await recorder.waitForEnd())
             #expect(reason.code == .streamFailed)
-            try await Task.sleep(nanoseconds: 300_000_000)
+            // Once the session is over (the `ended` handler has returned), nothing can follow it.
+            await session.stopAndWait()
             #expect(recorder.ended == [reason])
             if case .ended = recorder.all.last {} else { Issue.record("`ended` was not the last event") }
             #expect(session.endReason == reason)

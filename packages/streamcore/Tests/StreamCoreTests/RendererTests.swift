@@ -22,7 +22,10 @@ import Testing
 
 @Suite struct StreamRendererTests {
     /// Encodes one frame offscreen at `size` and returns the BGRA pixels.
-    func render(_ r: StreamRenderer, size: (Int, Int), now: Double? = nil) throws -> [UInt8] {
+    /// `completed` is added after the renderer's own completed handler, so it runs after it (Metal calls a command
+    /// buffer's completed handlers in the order they were added).
+    func render(_ r: StreamRenderer, size: (Int, Int), now: Double? = nil,
+                completed: (@Sendable (MTLCommandBuffer) -> Void)? = nil) throws -> [UInt8] {
         let device = r.commandQueue.device
         let td = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: size.0, height: size.1, mipmapped: false)
         td.usage = [.renderTarget, .shaderRead]
@@ -37,6 +40,7 @@ import Testing
         } else {
             r.encode(cb, pass: pass, drawableSize: CGSize(width: size.0, height: size.1))
         }
+        if let completed { cb.addCompletedHandler(completed) }
         cb.commit()
         cb.waitUntilCompleted()
         #expect(cb.status == .completed)
@@ -200,9 +204,10 @@ import Testing
     @Test func measuresGPUTime() throws {
         let r = try #require(StreamRenderer(inputWidth: 64, inputHeight: 64))
         #expect(r.gpuMilliseconds == 0)
-        _ = try render(r, size: (256, 256))
-        // The completed handler can run just after waitUntilCompleted returns.
-        for _ in 0..<100 where r.gpuMilliseconds == 0 { usleep(10_000) }
+        // The renderer's completed handler can run just after waitUntilCompleted returns: wait for the one after it.
+        let handled = DispatchSemaphore(value: 0)
+        _ = try render(r, size: (256, 256)) { _ in handled.signal() }
+        handled.wait()
         #expect(r.gpuMilliseconds > 0)
         #expect(StreamRenderer.smoothed(0, 4) == 4)
         #expect(abs(StreamRenderer.smoothed(2, 12) - 3) < 1e-9)

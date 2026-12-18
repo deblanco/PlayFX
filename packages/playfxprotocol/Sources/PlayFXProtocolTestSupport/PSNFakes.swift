@@ -131,6 +131,7 @@ final class FakePSN: PSNTransport, @unchecked Sendable {
 
     let socket: FakeWebSocket
     private let state = OSAllocatedUnfairLock(initialState: [PSNHTTPRequest]())
+    private let hangsReleased = OSAllocatedUnfairLock(initialState: false)
     private let scriptLock: OSAllocatedUnfairLock<Script>
 
     init(socket: FakeWebSocket = FakeWebSocket(), script: Script = Script()) {
@@ -145,6 +146,16 @@ final class FakePSN: PSNTransport, @unchecked Sendable {
 
     var requests: [PSNHTTPRequest] { state.withLock { $0 } }
 
+    /// Ends the hang of every request on a `Script.hang` path, now and later: they answer as usual.
+    func releaseHangs() { hangsReleased.withLock { $0 = true } }
+
+    /// How a hung request ended: the test released it, the client gave up on it (its deadline, or a cancel), or the
+    /// fake's own 60 s ran out and it was answered.
+    enum HangEnd: Sendable, Equatable { case released, cancelled, ranOut }
+
+    /// Every hung request's end, in order.
+    let hangEnds = OSAllocatedUnfairLock(initialState: [HangEnd]())
+
     func requests(containing text: String) -> [PSNHTTPRequest] {
         requests.filter { $0.url.absoluteString.contains(text) }
     }
@@ -156,7 +167,15 @@ final class FakePSN: PSNTransport, @unchecked Sendable {
         let url = request.url.absoluteString
         if let failure = script.failure { throw failure }
         if script.hang.contains(where: { url.hasSuffix($0) || url.contains($0) }) {
-            try await Task.sleep(for: .seconds(60))
+            let until = ContinuousClock.now + .seconds(60)
+            while true {
+                if hangsReleased.withLock({ $0 }) { hangEnds.withLock { $0.append(.released) }; break }
+                if ContinuousClock.now >= until { hangEnds.withLock { $0.append(.ranOut) }; break }
+                do { try await Task.sleep(for: .milliseconds(5)) } catch {
+                    hangEnds.withLock { $0.append(.cancelled) }
+                    throw error
+                }
+            }
         }
         func answer(_ status: Int, _ body: String = "{}", push: [String] = []) -> PSNHTTPResponse {
             if status < 400 { for frame in push { socket.emit(.text(frame)) } }

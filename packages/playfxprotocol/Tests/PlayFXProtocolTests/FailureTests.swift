@@ -101,6 +101,7 @@ import Testing
         #expect(FailureKind(errno: EAFNOSUPPORT) == .badAddress)
         #expect(FailureKind(errno: ECONNRESET) == .disconnected)
         #expect(FailureKind(errno: EPIPE) == .disconnected)
+        #expect(FailureKind(errno: ENODATA) == .disconnected)  // Network.framework, after the peer's FIN
         #expect(FailureKind(errno: EIO) == .other(errno: EIO))
     }
 

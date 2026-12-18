@@ -174,8 +174,6 @@ final class StreamConsole: @unchecked Sendable {
     var infoScript = InfoScript.afterReply
     /// Indices of units of capture frame 2 never to send.
     var dropUnits: Set<Int> = []
-    /// Called just before the StreamInfo goes out with `.afterHelloAck` (the client's ack of the HelloReply is in).
-    var beforeStreamInfo: (() -> Void)?
     private var infoPending = false
     /// Send the capture, audio and haptics once the StreamInfoAck arrives.
     var streams = true
@@ -327,7 +325,6 @@ final class StreamConsole: @unchecked Sendable {
     private func handleStream(_ d: [UInt8]) {
         if infoPending, d.count >= 17, d[0] & 0x0f == 0, d[13] == 0x03 {
             infoPending = false
-            beforeStreamInfo?()
             streamLink.send(streamConsole.dataChunk(message: SessionBytes.streamInfo))
         }
         guard let message = streamAssembler.feed(d) else { return }
@@ -580,19 +577,20 @@ func startSession(
 
 // MARK: Transport wrappers
 
-/// Fails every send with `FailureKind.disconnected` while `failing` is set.
+/// Fails, with `FailureKind.disconnected`, the first send `failFrom` picks and every send after it.
 final class FlakyTransport: DatagramTransport, @unchecked Sendable {
     let inner: DatagramTransport
-    let failing: Locked<Bool>
-    init(_ inner: DatagramTransport, failing: Locked<Bool>) {
+    private let failFrom: @Sendable (UnsafeRawBufferPointer) -> Bool
+    private let failing = Locked(false)
+    init(_ inner: DatagramTransport, failFrom: @escaping @Sendable (UnsafeRawBufferPointer) -> Bool) {
         self.inner = inner
-        self.failing = failing
+        self.failFrom = failFrom
     }
     var name: String { inner.name }
     var localPort: UInt16 { inner.localPort }
     func start(handler: TransportHandler) throws { try inner.start(handler: handler) }
     func send(_ bytes: UnsafeRawBufferPointer) throws {
-        if failing.with({ $0 }) { throw FailureKind.disconnected }
+        if failing.with({ $0 = $0 || failFrom(bytes); return $0 }) { throw FailureKind.disconnected }
         try inner.send(bytes)
     }
     func reschedule() { inner.reschedule() }

@@ -46,10 +46,33 @@ import Testing
         func stop() { stopped.with { $0 = true } }
     }
 
-    static func environment(timeout: Double, cancelled: @escaping @Sendable () -> Bool = { false },
-                            log: @escaping @Sendable (String) -> Void = { _ in }) -> StunEnvironment {
-        StunEnvironment(resolve: { $0 == "gone.example" ? nil : "127.0.0.1" }, timeout: timeout, isCancelled: cancelled, log: log)
+    /// A clock that only moves when the test moves it: the staggering and the timeouts follow it, not the machine's load.
+    final class SteppedClock: Sendable {
+        private let seconds = Locked(0.0)
+        func set(_ value: Double) { seconds.with { $0 = value } }
+        var read: @Sendable () -> Double { { [seconds] in seconds.with { $0 } } }
     }
+
+    static func environment(timeout: Double, cancelled: @escaping @Sendable () -> Bool = { false },
+                            log: @escaping @Sendable (String) -> Void = { _ in },
+                            clock: (@Sendable () -> Double)? = nil) -> StunEnvironment {
+        StunEnvironment(resolve: { $0 == "gone.example" ? nil : "127.0.0.1" }, timeout: timeout, isCancelled: cancelled, log: log,
+                        clock: clock)
+    }
+
+    /// Runs `collectConcurrently` on a thread of its own; the result appears in the box when it returns.
+    static func collecting(socket: any UDPPunchSocket, servers: [Server], wanted: Int, environment: StunEnvironment)
+        -> Locked<[StunAnswer]?> {
+        let result = Locked<[StunAnswer]?>(nil)
+        let entries = servers.map(\.entry)
+        Thread {
+            let answers = StunClient.collectConcurrently(socket: socket, servers: entries, wanted: wanted, environment: environment)
+            result.with { $0 = answers }
+        }.start()
+        return result
+    }
+
+    static func asked(_ server: Server) -> Bool { !server.askedFrom.with { $0.isEmpty } }
 
     @Test func serversThatNeverAnswerCostOneTimeoutNotOneEach() throws {
         let silent = try (0..<4).map { _ in try Server(delay: nil) }
@@ -57,16 +80,22 @@ import Testing
         let socket = try loopbackSocket()
         defer { socket.close() }
         let lines = Locked<[String]>([])
-        let began = monotonicSeconds()
-        let answers = StunClient.collectConcurrently(
-            socket: socket, servers: silent.map(\.entry), wanted: 4,
-            environment: Self.environment(timeout: 0.5, log: { line in lines.with { $0.append(line) } }))
-        let elapsed = monotonicSeconds() - began
-        #expect(answers.isEmpty)
-        // The last server is asked 0.3 s in and waited for 0.5 s; one after the other it would be 2 s.
-        #expect(elapsed >= 0.7 && elapsed < 1.3, "\(elapsed)")
+        let clock = SteppedClock()
+        let result = Self.collecting(
+            socket: socket, servers: silent, wanted: 4,
+            environment: Self.environment(timeout: 0.5, log: { line in lines.with { $0.append(line) } }, clock: clock.read))
+        // Server 0 is asked at once (so the start time is read: 0 s); the last one 0.3 s in.
+        #expect(eventually(10) { Self.asked(silent[0]) })
+        clock.set(0.31)
+        #expect(eventually(10) { silent.allSatisfy(Self.asked) })
+        // No server has had its 0.5 s yet: still waiting.
+        #expect(result.with { $0 } == nil)
+        // 0.81 s in, the last server has had its 0.5 s: done, with one wait for all (one after the other would be 2 s).
+        clock.set(0.81)
+        #expect(eventually(10) { result.with { $0 } != nil })
+        #expect(result.with { $0 }?.isEmpty == true)
         #expect(lines.with { $0 }.filter { $0.contains(": no answer in 0 s") }.count == 4)
-        #expect(lines.with { $0 }.last?.hasPrefix("STUN: 0 answer(s) of 4 wanted from 4 server(s) in ") == true)
+        #expect(lines.with { $0 }.last == "STUN: 0 answer(s) of 4 wanted from 4 server(s) in 0.8 s")
     }
 
     @Test func answersKeepTheServerOrderNotTheArrivalOrder() throws {
@@ -87,10 +116,15 @@ import Testing
         defer { servers.forEach { $0.stop() } }
         let socket = try loopbackSocket()
         defer { socket.close() }
-        let began = monotonicSeconds()
-        let answers = StunClient.collectConcurrently(
-            socket: socket, servers: servers.map(\.entry), wanted: 2, environment: Self.environment(timeout: 5))
-        #expect(answers.count == 2 && monotonicSeconds() - began < 0.5)
+        let clock = SteppedClock()
+        let result = Self.collecting(socket: socket, servers: servers, wanted: 2,
+                                     environment: Self.environment(timeout: 5, clock: clock.read))
+        #expect(eventually(10) { Self.asked(servers[0]) })
+        // Server 1's turn; the clock stays there, so servers 2 and 3 never come up and no timeout can end it.
+        clock.set(0.11)
+        #expect(eventually(10) { result.with { $0 } != nil })
+        #expect(result.with { $0 }?.count == 2)
+        #expect(!Self.asked(servers[2]) && !Self.asked(servers[3]))
         // One answer wanted (the data hole): done with the first.
         let one = StunClient.collectConcurrently(
             socket: socket, servers: servers.map(\.entry), wanted: 1, environment: Self.environment(timeout: 5))
@@ -120,18 +154,22 @@ import Testing
             var loggedAtReturn: Int
         }
         var runs: [Run] = []
+        // The clock stays at 0 until every call has returned: only server 0 has had its turn when the answer stops it.
+        let clock = SteppedClock()
         for _ in 0..<40 {
             let socket = try loopbackSocket()
             let lines = Locked<[String]>([])
             let answers = StunClient.collectConcurrently(
                 socket: socket, servers: servers.map(\.entry), wanted: 1,
-                environment: Self.environment(timeout: 5, log: { line in lines.with { $0.append(line) } }))
+                environment: Self.environment(timeout: 5, log: { line in lines.with { $0.append(line) } }, clock: clock.read))
             #expect(answers.count == 1)
             runs.append(Run(socket: socket, lines: lines, sentAtReturn: socket.destinations.with { $0.count },
                             loggedAtReturn: lines.with { $0.count }))
             socket.close()  // gone as soon as the call returns
         }
-        // Well after the staggered servers' turns: nothing more was sent or logged by any of the calls.
+        // Now every staggered server's turn has come: a worker still waiting would act. Nothing more was sent or logged by
+        // any of the calls (given time to do the wrong thing).
+        clock.set(10)
         sleepSeconds(0.8)
         for run in runs {
             #expect(run.socket.destinations.with { $0.count } == run.sentAtReturn)
@@ -160,11 +198,17 @@ import Testing
         defer { silent.forEach { $0.stop() } }
         let socket = try loopbackSocket()
         defer { socket.close() }
-        let began = monotonicSeconds()
-        let answers = StunClient.collectConcurrently(
-            socket: socket, servers: silent.map(\.entry), wanted: 4,
-            environment: Self.environment(timeout: 30, cancelled: { monotonicSeconds() - began > 0.2 }))
-        #expect(answers.isEmpty && monotonicSeconds() - began < 1)
+        let cancelled = Locked(false)
+        // The clock never moves: no turn after server 0's and no timeout, so only the cancel can end it.
+        let clock = SteppedClock()
+        let result = Self.collecting(
+            socket: socket, servers: silent, wanted: 4,
+            environment: Self.environment(timeout: 30, cancelled: { cancelled.with { $0 } }, clock: clock.read))
+        #expect(eventually(10) { Self.asked(silent[0]) })
+        cancelled.with { $0 = true }
+        #expect(eventually(10) { result.with { $0 } != nil })
+        #expect(result.with { $0 }?.isEmpty == true)
+        #expect(!Self.asked(silent[1]) && !Self.asked(silent[2]))
     }
 }
 
@@ -180,14 +224,27 @@ extension StreamSessionSuites {
             let rig = try InternetRig()
             defer { rig.stop() }
             rig.mapper.failsMapping = true
-            // Server 3 is asked 0.3 s in; the command was sent long before.
+            // Server 3 is asked 0.3 s in on STUN's clock, which is held at 0.25 s until the start command is out: STUN
+            // can't get there before the command, nor finish (it wants a fourth answer), unless the two run side by
+            // side. A start that waits for STUN would wait for ever: the test then lets the clock go and fails.
             let seen = Locked<Bool?>(nil)
             let spy = try StunConcurrencyTests.Server(delay: nil) { seen.with { $0 = Self.commandSent(rig) } }
             defer { spy.stop() }
             let real = rig.stun.socket.localPort
             let real1 = StunServer(host: "127.0.0.1", port: real)
             rig.environment.stunServers = { [real1, real1, real1, spy.entry, real1] }
-            let session = try await rig.start()
+            let base = monotonicSeconds()
+            let clockLetGo = Locked(false)
+            rig.environment.stun.clock = {
+                let elapsed = monotonicSeconds() - base
+                return Self.commandSent(rig) || clockLetGo.with({ $0 }) ? elapsed : min(elapsed, 0.25)
+            }
+            let starting = Task { try await rig.start() }
+            if !(await waitUntil(timeout: 120) { Self.commandSent(rig) }) {
+                Issue.record("the start command waited for STUN")
+                clockLetGo.with { $0 = true }
+            }
+            let session = try await starting.value
             defer { session.stop() }
             #expect(await waitUntil { seen.with { $0 } != nil })
             #expect(seen.with { $0 } == true, "the start command was sent before STUN's fourth server was asked")
@@ -206,11 +263,19 @@ extension StreamSessionSuites {
             let silent = try (0..<4).map { _ in try StunConcurrencyTests.Server(delay: nil) }
             defer { silent.forEach { $0.stop() } }
             rig.environment.stunServers = { silent.map(\.entry) }
-            rig.environment.stun = StunEnvironment(resolve: { $0 }, timeout: 30)
-            let began = monotonicSeconds()
-            let error = await rig.startFailure()
-            #expect(error == .psn(.httpStatus(step: .startCommand, status: 500)))
-            #expect(monotonicSeconds() - began < 5, "STUN was not waited out")
+            // STUN's clock stands still: it can't run out, so only the refused command can end it.
+            rig.environment.stun = StunEnvironment(resolve: { $0 }, timeout: 30, clock: { 0 })
+            let ended = Locked(false)
+            let task = Task {
+                let error = await rig.startFailure()
+                ended.with { $0 = true }
+                return error
+            }
+            guard await waitUntil(timeout: 60, { ended.with { $0 } }) else {
+                Issue.record("STUN was waited out: the refused command didn't cut it short")
+                return
+            }
+            #expect(await task.value == .psn(.httpStatus(step: .startCommand, status: 500)))
             await rig.expectGivenBack()
             #expect(rig.mapper.mapped.with { $0.count } == 1)
         }
@@ -232,13 +297,21 @@ extension StreamSessionSuites {
             let silent = try (0..<4).map { _ in try StunConcurrencyTests.Server(delay: nil) }
             defer { silent.forEach { $0.stop() } }
             rig.environment.stunServers = { silent.map(\.entry) }
-            rig.environment.stun = StunEnvironment(resolve: { $0 }, timeout: 30)
-            let task = Task { await rig.startFailure() }
+            // STUN's clock stands still: it can't run out, so only the cancel can end it.
+            rig.environment.stun = StunEnvironment(resolve: { $0 }, timeout: 30, clock: { 0 })
+            let ended = Locked(false)
+            let task = Task {
+                let error = await rig.startFailure()
+                ended.with { $0 = true }
+                return error
+            }
             #expect(await waitUntil { silent.contains { $0.firstRequestAt.with { $0 } != nil } })
-            let began = monotonicSeconds()
             task.cancel()
+            guard await waitUntil(timeout: 60, { ended.with { $0 } }) else {
+                Issue.record("the cancel didn't end STUN")
+                return
+            }
             #expect(await task.value == .cancelled)
-            #expect(monotonicSeconds() - began < 3)
             await rig.expectGivenBack()
         }
     }

@@ -298,10 +298,18 @@ import Testing
         #expect(StunClient.resolveIPv4("127.0.0.1") == "127.0.0.1")
         #expect(StunClient.resolveIPv4("localhost") == "127.0.0.1")
         #expect(StunClient.resolveIPv4("") == nil)
-        // The lookup is bounded by its deadline (getaddrinfo itself can't be cancelled): no hang, whatever the answer.
-        let start = monotonicSeconds()
-        _ = StunClient.resolveIPv4("no-such-host.invalid", timeout: 0.001)
-        #expect(monotonicSeconds() - start < 1)
+        // The lookup is bounded by its deadline (getaddrinfo itself can't be cancelled): a lookup that never ends gives
+        // nil once the deadline passes, and is left behind.
+        let release = DispatchSemaphore(value: 0)
+        let finished = Locked(false)
+        #expect(StunClient.resolveIPv4("stuck.example", timeout: 0.05, lookup: { _ in
+            release.wait()
+            finished.with { $0 = true }
+            return "192.0.2.1"
+        }) == nil)
+        #expect(!finished.with { $0 })
+        release.signal()
+        #expect(StunClient.resolveIPv4("quick.example", timeout: 30, lookup: { _ in "192.0.2.7" }) == "192.0.2.7")
     }
 
     // MARK: Asking servers (a fake server on loopback)
@@ -363,12 +371,12 @@ import Testing
         let quiet = try FakeStun(ports: [], silentFirst: 1000)
         defer { quiet.socket.close() }
         let client = try loopbackSocket()
-        let start = monotonicSeconds()
+        // Cancelled once the server has the request; the clock never moves, so only the cancel can end the wait.
         let answers = StunClient.collect(
             socket: client, servers: [StunServer(host: "a", port: quiet.socket.localPort)], wanted: 1,
             environment: StunEnvironment(resolve: { _ in "127.0.0.1" }, timeout: 30,
-                                         isCancelled: { monotonicSeconds() - start > 0.1 }))
-        #expect(answers.isEmpty && monotonicSeconds() - start < 2)
+                                         isCancelled: { quiet.requests.with { $0 } > 0 }, clock: { 0 }))
+        #expect(answers.isEmpty && quiet.requests.with { $0 } == 1)
         // Cancelled before the first server: nothing is sent.
         #expect(StunClient.collect(socket: client, servers: [StunServer(host: "a", port: 1)], wanted: 1,
                                    environment: StunEnvironment(isCancelled: { true })).isEmpty)

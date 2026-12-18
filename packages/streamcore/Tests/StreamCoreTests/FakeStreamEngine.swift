@@ -113,11 +113,18 @@ final class FakeStreamEngine: StreamEngine, @unchecked Sendable {
             return (!state.stopped, state.quit)
         }
         guard first.first, !first.quit else { return }
-        // From an engine thread, as a real engine's ending would come, and before returning.
-        let sink = sink
+        // From an engine thread, as a real engine's ending would come, and before returning. The thread holds the
+        // sink unretained, as PlayFXEngine's does: the sink may be the session in its `deinit`, and a strong copy
+        // in the thread's closure lives until the thread is torn down, which can be after the deinit has ended
+        // (the runtime then aborts: "deallocated with non-zero retain count").
+        let unretained = Unmanaged.passUnretained(sink as AnyObject)
         let delivered = DispatchSemaphore(value: 0)
         Thread {
-            sink.deliver(.quit(reason: "Stopped", error: false, kind: .stopped))
+            do {
+                // swiftlint:disable:next force_cast
+                let sink = unretained.takeUnretainedValue() as! any StreamEngineSink
+                sink.deliver(.quit(reason: "Stopped", error: false, kind: .stopped))
+            }
             delivered.signal()
         }.start()
         delivered.wait()

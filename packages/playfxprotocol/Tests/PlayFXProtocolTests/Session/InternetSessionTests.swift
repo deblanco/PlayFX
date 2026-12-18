@@ -391,9 +391,6 @@ extension StreamSessionSuites {
             rig.mapper.failsMapping = true
             rig.stun.shifts.with { $0 = [5, 0, 0, 0, 3] }  // ctrl: the first answer differs; data: its one answer too
             rig.environment.punch.extraSocketCount = 3
-            // 75 guesses and 3 extra sockets per hole keep the fake console busy: on CI's loaded VM its first probe after
-            // the selection came later than the rig's 0.25 s quiet time (consoleDidNotProbe).
-            rig.environment.punch.quietTime = 1
             let recorder = EventRecorder()
             let session = try await rig.start(recorder: recorder)
             defer { session.stop() }
@@ -574,6 +571,8 @@ extension StreamSessionSuites {
             let rig = try InternetRig()
             defer { rig.stop() }
             // Stall the stage that is cancelled in: no probes, no answers, no reply, no session ID, no acknowledgement.
+            // Every wait that could end the stall lasts 10 minutes, so within the test's time only the cancel can end it.
+            let stall = 600.0
             switch stage {
             case .ctrlHole:
                 rig.console.ctrlEndpoint.answers = false
@@ -592,28 +591,38 @@ extension StreamSessionSuites {
                 rig.console.dataEndpoint.probes = false
             case .probing:
                 rig.console.stream.probeScript = .silent
-                rig.streamEnvironment.probe.connectTimeout = 30
-                rig.streamEnvironment.probe.stepTimeout = 30
+                rig.streamEnvironment.probe.connectTimeout = stall
+                rig.streamEnvironment.probe.stepTimeout = stall
             default:
                 rig.console.rudp.acknowledgesSwitch = false
-                rig.environment.rudp.switchWait = 30
+                rig.environment.rudp.switchWait = stall
             }
-            rig.environment.registrationTimeout = 30
-            rig.environment.rudp.stepWait = 2
+            rig.environment.punch.resends = Int(stall / rig.environment.punch.probeWait)
+            rig.environment.registrationTimeout = stall
+            rig.environment.rudp.stepWait = stall
+            rig.environment.sessionIDWait = stall
+            rig.environment.sessionIDWaitAfterHole = stall
             let reached = Locked(false)
             let progress = rig.options.progress
             rig.options.progress = { reported in
                 progress(reported)
                 if reported == stage { reached.with { $0 = true } }
             }
-            let task = Task { await rig.startFailure() }
+            let ended = Locked(false)
+            let task = Task {
+                let error = await rig.startFailure()
+                ended.with { $0 = true }
+                return error
+            }
             #expect(await waitUntil { reached.with { $0 } })
             try await Task.sleep(nanoseconds: 200_000_000)
-            let began = monotonicSeconds()
             task.cancel()
+            guard await waitUntil(timeout: 60, { ended.with { $0 } }) else {
+                Issue.record("cancelling in \(stage) was not noticed: the start is still waiting")
+                return
+            }
             let error = await task.value
             #expect(error == .cancelled, "\(String(describing: error))")
-            #expect(monotonicSeconds() - began < 3, "cancelling is noticed at once, not at a timeout")
             #expect(error?.userMessage(console: .ps5) == "")
             await rig.expectGivenBack()
         }
@@ -622,14 +631,22 @@ extension StreamSessionSuites {
             let rig = try InternetRig()
             defer { rig.stop() }
             rig.console.rudp.acknowledgesSwitch = false
-            rig.environment.rudp.switchWait = 30
-            let task = Task { await rig.startFailure() }
+            // Within the test's time the wait can only end by ctrl's end.
+            rig.environment.rudp.switchWait = 600
+            let ended = Locked(false)
+            let task = Task {
+                let error = await rig.startFailure()
+                ended.with { $0 = true }
+                return error
+            }
             #expect(await waitUntil { rig.stages.with { $0.last == .streamConnecting } })
             try await Task.sleep(nanoseconds: 200_000_000)
-            let began = monotonicSeconds()
             rig.console.rudp.finishCtrl()
+            guard await waitUntil(timeout: 60, { ended.with { $0 } }) else {
+                Issue.record("ctrl's end didn't end the switch wait")
+                return
+            }
             let error = await task.value
-            #expect(monotonicSeconds() - began < 3)
             guard case .stream(let reason, _)? = error else {
                 Issue.record("expected a ctrl failure, got \(String(describing: error))")
                 return
@@ -644,20 +661,43 @@ extension StreamSessionSuites {
             defer { rig.stop() }
             rig.console.ctrlEndpoint.answers = false
             rig.console.ctrlEndpoint.probes = false
-            rig.options.psnTimeouts.request = 3
+            // The DELETE hangs until the test lets it go (its own timeout is far off).
+            rig.options.psnTimeouts.request = 600
             var script = rig.psn.script
             script.hang = ["/members/me"]
             rig.psn.script = script
             let task = Task { await rig.startFailure() }
             #expect(await waitUntil { rig.stages.with { $0.last == .ctrlHole } })
             try await Task.sleep(nanoseconds: 200_000_000)
-            let began = monotonicSeconds()
             task.cancel()
             #expect(await task.value == .cancelled)
-            #expect(monotonicSeconds() - began < 1.5)
+            // The start returned while the DELETE still hangs: the mapping, which goes after it, is still there.
+            #expect(rig.mapper.removed.with { $0.isEmpty })
             // The DELETE was started and still gets its turn (and the mapping goes after it).
             #expect(await waitUntil { rig.leftPSN })
+            rig.psn.releaseHangs()
             #expect(await waitUntil(timeout: 10) { !rig.mapper.removed.with { $0.isEmpty } })
+        }
+
+        /// A DELETE that never answers ends on its own request timeout, and the mapping still goes after it.
+        @Test func aHungPSNLeaveEndsOnItsTimeout() async throws {
+            let rig = try InternetRig()
+            defer { rig.stop() }
+            rig.console.ctrlEndpoint.answers = false
+            rig.console.ctrlEndpoint.probes = false
+            rig.options.psnTimeouts.request = 3
+            var script = rig.psn.script
+            script.hang = ["/members/me"]
+            rig.psn.script = script
+            let task = Task { await rig.startFailure() }
+            #expect(await waitUntil { rig.stages.with { $0.last == .ctrlHole } })
+            task.cancel()
+            #expect(await task.value == .cancelled)
+            // Nothing cancels the leave, so only the DELETE's own deadline can give up on it; without one the fake would
+            // answer it after its 60 s. The bound only stops a broken leave from hanging the test.
+            #expect(await waitUntil(timeout: 120) { !rig.psn.hangEnds.withLock { $0.isEmpty } })
+            #expect(rig.psn.hangEnds.withLock { $0 } == [.cancelled])
+            #expect(await waitUntil(timeout: 120) { !rig.mapper.removed.with { $0.isEmpty } })
         }
 
         /// `stop()` from the event handler while the start is still running (the console asks for a login PIN and
@@ -674,9 +714,8 @@ extension StreamSessionSuites {
             recorder.onEvent = { event, session in
                 if case .loginPINRequested = event { session.stop() }
             }
-            let began = monotonicSeconds()
+            // `.cancelled` comes only from the stop: ctrl's own end (after its 30 s) would be a ctrl failure.
             #expect(await rig.startFailure(recorder: recorder) == .cancelled)
-            #expect(monotonicSeconds() - began < 5)
             #expect(rig.stages.with { $0.last } == .ctrl)
             await rig.expectGivenBack()
         }

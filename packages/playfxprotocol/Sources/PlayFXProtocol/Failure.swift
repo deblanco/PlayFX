@@ -35,7 +35,8 @@ public enum FailureKind: Error, Sendable, Equatable {
         case EHOSTDOWN, EHOSTUNREACH: self = .hostDown
         case EINVAL, EAFNOSUPPORT, EADDRNOTAVAIL, EDESTADDRREQ: self = .badAddress
         case EPERM, EACCES: self = .permissionDenied
-        case ECONNRESET, ECONNABORTED, EPIPE, ENOTCONN: self = .disconnected
+        // ENODATA: Network.framework's answer to a receive after the peer's FIN was already handed over.
+        case ECONNRESET, ECONNABORTED, EPIPE, ENOTCONN, ENODATA: self = .disconnected
         default: self = .other(errno: code)
         }
     }

@@ -59,6 +59,8 @@ final class PlayFXEngine: StreamEngine, @unchecked Sendable {
     let isInternet: Bool
     /// The receive thread's state; only that thread touches it.
     let av = PlayFXReceiveState()
+    /// A monotonic clock in µs, for the haptics-made rumble's repeat (tests: one they move by hand).
+    let nowMicros: @Sendable () -> UInt64
 
     struct Shared {
         var session: PlayFXLibrarySession?
@@ -134,7 +136,8 @@ final class PlayFXEngine: StreamEngine, @unchecked Sendable {
     init(
         config: StreamEngineConfig, sink: any StreamEngineSink, start: @escaping Starter = PlayFXEngine.defaultStarter,
         startRemote: @escaping RemoteStarter = PlayFXEngine.defaultRemoteStarter,
-        environment: [String: String] = ProcessInfo.processInfo.environment
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        nowMicros: @escaping @Sendable () -> UInt64 = { DispatchTime.now().uptimeNanoseconds / 1000 }
     ) throws {
         if let remote = config.remote {
             guard config.ps5, Self.isDeviceID(remote.duid) else {
@@ -142,6 +145,7 @@ final class PlayFXEngine: StreamEngine, @unchecked Sendable {
             }
         }
         self.sink = sink
+        self.nowMicros = nowMicros
         console = config.ps5 ? .ps5 : .ps4
         isInternet = config.remote != nil
         var options = StreamSessionOptions()

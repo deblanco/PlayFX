@@ -28,6 +28,14 @@ PlayFX: a PS5/PS4 Remote Play client for macOS (repo folder: `ps-remote-play`). 
   how, what's left), section 4 "Suggested order of work", and the "Last updated" line and test counts
   when they change. One commit per feature, pushed after each.
 
+### CI must pass, every time
+- GitHub Actions CI (`.github/workflows/ci.yml`) is mandatory and must be green on every push. After each push,
+  watch the run (`gh run watch` / `gh run list --workflow ci.yml`) and fix any failure before starting new work.
+- A test that fails only sometimes is a bug, not bad luck: never re-run CI to get past it. Find what makes it
+  depend on timing or the machine (CI runs in a slower, shared VM) and make it deterministic: inject the clock,
+  wait on the event itself rather than sleeping, and don't assert on wall-clock timing. Prove it before pushing
+  by running the test many times in a row under load.
+
 ### UI
 - Tailwind CSS v4 for styling; no hand-written CSS beyond Tailwind's theme layer.
 - Components come from shadcn/ui (MIT) before writing custom ones.

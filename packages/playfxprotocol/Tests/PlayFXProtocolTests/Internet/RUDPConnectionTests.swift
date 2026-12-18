@@ -469,28 +469,31 @@ final class RUDPEventLog: @unchecked Sendable {
 
     /// Item 7: close() ends an exchange in flight at once, with .closed rather than a timeout.
     @Test func closeDuringAnExchange() throws {
+        // Steps so long that only the close can end the exchange in the test's time.
         var slow = Self.timings
-        slow.stepWait = 1
+        slow.stepWait = 600
         let (client, console) = try link(timings: slow)
         defer { console.stop() }
         console.skip.with { $0["init"] = 99 }
         let result = Locked<Result<[UInt8], any Error>?>(nil)
-        let start = monotonicSeconds()
         let ended = DispatchSemaphore(value: 0)
         Thread {
             result.with { $0 = Result { try client.exchange(request: [1], expectFinish: false) } }
             ended.signal()
         }.start()
-        sleepSeconds(0.1)
+        // The INIT is out: the exchange is waiting for its answer.
+        #expect(eventually(10) { !console.datagrams.with { $0.isEmpty } })
         client.close()
-        #expect(ended.wait(timeout: .now() + 2) == .success)
-        #expect(monotonicSeconds() - start < 1)
+        #expect(ended.wait(timeout: .now() + 30) == .success)
         if case .failure(let error)? = result.with({ $0 }) { #expect(error as? RUDPError == .closed) } else { Issue.record("expected .closed") }
     }
 
     /// Item 8: close() from the handler doesn't wait for its own thread, and the connection is closed afterwards.
     @Test func closeFromTheHandler() throws {
-        let (client, console) = try link()
+        // A close that waited for its own thread would wait this long.
+        var patient = Self.timings
+        patient.closeWait = 600
+        let (client, console) = try link(timings: patient)
         defer { console.stop() }
         let box = Locked<RUDPConnection?>(nil)
         box.with { $0 = client }
@@ -501,8 +504,7 @@ final class RUDPEventLog: @unchecked Sendable {
             tookMs.with { $0 = (monotonicSeconds() - start) * 1000 }
         })
         console.push(FakeRUDPConsole.message(seq: 1, frame: Self.heartbeat))
-        #expect(eventually { tookMs.with { $0 } >= 0 })
-        #expect(tookMs.with { $0 } < 500)
+        #expect(eventually(30) { tookMs.with { $0 } >= 0 })
         #expect(throws: RUDPError.closed) { try client.sendCtrlFrame(Self.heartbeat) }
         box.with { $0 = nil }
     }

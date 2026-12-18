@@ -234,20 +234,25 @@ import Testing
     @Test func cancellingARegistrationAgainstASilentConsoleReturnsQuickly() async throws {
         let console = FakeConsole(target: .ps5v1, pin: Vector.pin) { _ in .hang }
         defer { console.stop() }
+        // The console keeps the connection open and the header wait is 10 minutes: within the test's time only the
+        // cancel can end the registration.
         var client = Self.client(console)
-        client.headerTimeout = 10
+        client.headerTimeout = 600
         let ready = client
+        let ended = Locked(false)
         let task = Task {
-            try await Registration.registerAsync(
+            defer { ended.with { $0 = true } }
+            return try await Registration.registerAsync(
                 client: ready, address: "127.0.0.1", target: .ps5v1, identity: .accountID(Vector.accountID), pin: Vector.pin)
         }
         // Wait until the console has the request, so the client is blocked reading the answer.
-        let waitStart = monotonicSeconds()
-        while console.requests.with({ $0.isEmpty }) && monotonicSeconds() - waitStart < 3 { sleepSeconds(0.01) }
-        let cancelledAt = monotonicSeconds()
+        #expect(await waitUntil(timeout: 10) { !console.requests.with { $0.isEmpty } })
         task.cancel()
+        guard await waitUntil(timeout: 60, { ended.with { $0 } }) else {
+            Issue.record("the cancel didn't end the registration")
+            return
+        }
         let result = await task.result
-        #expect(monotonicSeconds() - cancelledAt < 2)
         guard case .failure(let error) = result, let registration = error as? RegistrationError else {
             Issue.record("expected a RegistrationError")
             return
@@ -284,5 +289,29 @@ import Testing
         defer { connection.close() }
         try connection.connect(timeout: 2)
         #expect(throws: FailureKind.timeout) { try connection.receive(maximum: 10, timeout: 0.1) }
+    }
+
+    /// The peer's FIN may come with its last bytes or after them; either way the end reads as an empty receive, every
+    /// time it is asked for (Network.framework itself fails a receive after the end with ENODATA).
+    @Test func theEndOfTheStreamReadsTheSameHoweverTheFINArrives() throws {
+        let (fd, port) = FakeConsole.bindSocket(SOCK_STREAM)
+        listen(fd, 4)
+        defer { close(fd) }
+        let connection = try NWBlockingTCPConnection(host: "127.0.0.1", port: port)
+        defer { connection.close() }
+        try connection.connect(timeout: 5)
+        let peer = accept(fd, nil, nil)
+        #expect(peer >= 0)
+        _ = write(peer, "short", 5)
+        close(peer)
+        var received: [UInt8] = []
+        while true {
+            let bytes = try connection.receive(maximum: 100, timeout: 5)
+            if bytes.isEmpty { break }
+            received += bytes
+        }
+        #expect(received == Array("short".utf8))
+        #expect(try connection.receive(maximum: 100, timeout: 5) == [])
+        #expect(try connection.receive(maximum: 100, timeout: 5) == [])
     }
 }

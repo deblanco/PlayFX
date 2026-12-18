@@ -267,7 +267,7 @@ import Testing
         #expect(lines.last { $0.contains("failed while") }?.hasPrefix("ctrl hole: failed while probing the console's candidates") == true)
         // Nothing secret, and no raw address.
         for secret in [PSNVector.token, PSNVector.duid, Data(PSNVector.localHashedID).base64EncodedString(),
-                       Data(InternetConsole.ctrlHashedID).base64EncodedString(), hexString(InternetConsole.ctrlHashedID),
+                       Data(rig.console.ctrlHashedID).base64EncodedString(), hexString(rig.console.ctrlHashedID),
                        hexString(PSNVector.data1), hexString(PSNVector.customData1), "43981", PSNVector.customData1Text] {
             #expect(!text.contains(secret), "\(secret)")
         }

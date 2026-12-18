@@ -223,19 +223,19 @@ final class FakeConnection: BlockingTCPConnection, @unchecked Sendable {
     }
 
     @Test func cancelledDuringTheSearch() {
-        let (client, _, _) = Self.client(FakeConnection([]), searchReplies: false)
+        let (client, socket, _) = Self.client(FakeConnection([]), searchReplies: false)
+        // A search of 10 minutes: within the test's time only the cancel can end it.
         var slow = client
-        slow.searchTimeout = 5
+        slow.searchTimeout = 600
         let token = slow.token
-        let started = monotonicSeconds()
-        // A thread of its own: a dispatch queue's worker can be kept waiting for seconds while the whole suite runs.
-        Thread {
-            sleepSeconds(0.1)
-            token.cancel()
-        }.start()
-        #expect(failure(slow) == RegistrationError(kind: .cancelled, consoleAnswered: false))
-        // Well under the 5 s search timeout; the margin is for a loaded machine running the suite in parallel.
-        #expect(monotonicSeconds() - started < 2.5)
+        let outcome = Locked<RegistrationError??>(nil)
+        let finalClient = slow
+        Thread { outcome.with { $0 = .some(failure(finalClient)) } }.start()
+        // Cancelled once the search is out.
+        #expect(eventually(10) { !socket.sent.with { $0.isEmpty } })
+        token.cancel()
+        #expect(eventually(60) { outcome.with { $0 } != nil }, "the cancel ended the search")
+        #expect(outcome.with { $0 } == .some(RegistrationError(kind: .cancelled, consoleAnswered: false)))
     }
 
     @Test func inputErrorsBeforeAnyNetwork() {

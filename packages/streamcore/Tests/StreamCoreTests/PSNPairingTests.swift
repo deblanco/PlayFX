@@ -133,16 +133,27 @@ import Testing
         #expect(await waitUntil { fake.started.withLock { $0 } != nil && fake.cancelled.withLock { $0 } })
     }
 
-    @Test func doesNotWaitForeverForTheLibraryToLeavePSN() {
-        // A registration that ignores its cancel for a while: `run` returns at its bound with the outcome it had.
+    @Test func doesNotWaitForeverForTheLibraryToLeavePSN() async {
+        // A registration that ignores its cancel until the test lets it end: `run` returns at its bound with the
+        // outcome it had, while the registration is still going. (It also ends by itself after 10 s, so a `run`
+        // that waited for it fails below instead of hanging.)
+        let release = DispatchSemaphore(value: 0)
+        let ended = OSAllocatedUnfairLock(initialState: false)
         let fake = FakeRegistration {
-            await withCheckedContinuation { done in DispatchQueue.global().asyncAfter(deadline: .now() + 2) { done.resume() } }
+            await withCheckedContinuation { done in
+                Thread { // not on GCD's pool, which the async code needs
+                    _ = release.wait(timeout: .now() + 10)
+                    done.resume()
+                }.start()
+            }
+            ended.withLock { $0 = true }
             throw InternetStartError.cancelled
         }
         let p = pairing(fake, timeout: 0.05, cleanupWait: 0.05)
-        let began = Date()
         #expect(throws: ConsoleError.self) { try p.run { _ in } }
-        #expect(Date().timeIntervalSince(began) < 1.5)
+        #expect(!ended.withLock { $0 }) // `run` didn't wait for it
+        release.signal()
+        #expect(await waitUntil { ended.withLock { $0 } })
     }
 
     // MARK: Cancelling

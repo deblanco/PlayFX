@@ -572,20 +572,22 @@ extension StreamRendererTests {
     }
 
     @Test func framesGoAroundAStuckUpscaler() throws {
-        let engine = FakeUpscaler(delay: 3)
-        let r = try #require(StreamRenderer(inputWidth: 64, inputHeight: 64, upscaler: engine, stallLimit: 0.2))
+        // The model doesn't return until the test lets it, and a frame in hand counts as stuck at once (a stall limit
+        // below zero): the lane is stuck for as long as the test needs, whatever the clock says.
+        let engine = FakeUpscaler(held: true)
+        let r = try #require(StreamRenderer(inputWidth: 64, inputHeight: 64, upscaler: engine, stallLimit: -1))
         r.showsTestPattern = false
         r.params.mlUpscale = true
         r.params.sharpness = 0
         r.setUpscaleTarget(drawableSize: CGSize(width: 2560, height: 1440))
         r.display(try makeNV12(width: 64, height: 64, y: 90, cb: 128, cr: 128), index: 0) // stuck in the lane
         while engine.calls == 0 { Thread.sleep(forTimeInterval: 0.01) }
-        Thread.sleep(forTimeInterval: 0.3)
         // Not held up behind it: shown as it is, and the stuck one is left out when it finally comes.
         r.display(try makeNV12(width: 128, height: 128, y: 90, cb: 128, cr: 128), index: 1)
         _ = try render(r, size: (2560, 1440))
         // Waiting on the model (a first build can take this long), not failed: that's off until a restart.
         #expect(r.inputSize == (128, 128) && r.pipeline.ml == .stalled)
+        engine.release()
         r.waitForUpscaling()
         _ = try render(r, size: (2560, 1440))
         #expect(r.inputSize == (128, 128) && engine.calls == 1)

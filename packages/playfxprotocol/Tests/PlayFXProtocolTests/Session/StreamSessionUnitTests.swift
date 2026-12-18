@@ -49,9 +49,10 @@ import Testing
             box.post(42)
         }
         #expect(box.take(timeout: 2) { $0 == 42 ? $0 : nil } == 42)
-        let started = monotonicSeconds()
-        #expect(box.take(timeout: 5, abort: { monotonicSeconds() - started > 0.05 }) { _ in 1 } == nil)
-        #expect(monotonicSeconds() - started < 1)
+        // The abort is asked while waiting (not only at the start), and it ends a wait far longer than the test.
+        let asked = Locked(0)
+        #expect(box.take(timeout: 600, abort: { asked.with { $0 += 1; return $0 >= 3 } }) { _ in 1 } == nil)
+        #expect(asked.with { $0 } == 3)
         #expect(box.take(timeout: 0.03) { _ in 1 } == nil)
     }
 

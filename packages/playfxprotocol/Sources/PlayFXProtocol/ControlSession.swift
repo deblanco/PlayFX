@@ -161,17 +161,24 @@ struct ControlEnvironment: Sendable {
     var internet = false
     var unsolicitedHeartbeatInterval = 4.95
     var randomBytes: @Sendable (_ count: Int) -> [UInt8] = secureRandomBytes
+    /// Runs a timer's work on the session's queue after `seconds` (tests hold the work and run it themselves).
+    var schedule: @Sendable (_ queue: DispatchQueue, _ seconds: Double, _ work: DispatchWorkItem) -> Void = { queue, seconds, work in
+        queue.asyncAfter(deadline: .now() + max(0, seconds), execute: work)
+    }
 }
 
 /// A cancellable one-shot timer on a queue.
 private final class Deadline: @unchecked Sendable {
     private var item: DispatchWorkItem?
+    private let schedule: @Sendable (DispatchQueue, Double, DispatchWorkItem) -> Void
+
+    init(schedule: @escaping @Sendable (DispatchQueue, Double, DispatchWorkItem) -> Void) { self.schedule = schedule }
 
     func arm(on queue: DispatchQueue, after seconds: Double, _ body: @escaping @Sendable () -> Void) {
         cancel()
         let work = DispatchWorkItem(block: body)
         item = work
-        queue.asyncAfter(deadline: .now() + max(0, seconds), execute: work)
+        schedule(queue, seconds, work)
     }
 
     func cancel() {
@@ -272,12 +279,12 @@ public final class ControlSession: @unchecked Sendable {
     private var malformedTypes = Set<UInt16>()
     private var keyboardSequence: UInt32 = 0
     private var startContinuation: CheckedContinuation<Void, Error>?
-    private let connectTimer = Deadline()
-    private let headerTimer = Deadline()
-    private let retryTimer = Deadline()
-    private let startupTimer = Deadline()
-    private let heartbeatTimer = Deadline()
-    private let unsolicitedTimer = Deadline()
+    private let connectTimer: Deadline
+    private let headerTimer: Deadline
+    private let retryTimer: Deadline
+    private let startupTimer: Deadline
+    private let heartbeatTimer: Deadline
+    private let unsolicitedTimer: Deadline
     private var unsolicitedStarted = false
 
     private init(
@@ -290,6 +297,12 @@ public final class ControlSession: @unchecked Sendable {
         self.environment = environment
         self.events = events
         shared = Shared(negotiated: target)
+        connectTimer = Deadline(schedule: environment.schedule)
+        headerTimer = Deadline(schedule: environment.schedule)
+        retryTimer = Deadline(schedule: environment.schedule)
+        startupTimer = Deadline(schedule: environment.schedule)
+        heartbeatTimer = Deadline(schedule: environment.schedule)
+        unsolicitedTimer = Deadline(schedule: environment.schedule)
     }
 
     deinit {
