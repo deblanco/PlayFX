@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Support: PlayFX</title>
+    <meta name="description" content="Get help with PlayFX: contact, common problems and refunds." />
+    <meta name="theme-color" content="#03061a" />
+    <link rel="icon" type="image/png" href="../../desktop/src-tauri/icons/128x128@2x.png" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <!--
+    The Support URL in App Store Connect (it takes a URL, not a mailto:). The answers are short and point at the help
+    guide (docs/HELP.md) for the rest, so the two can't drift apart in their detail.
+  -->
+  <body class="min-h-svh bg-[radial-gradient(ellipse_90%_45%_at_50%_0%,#0b2063,transparent)] bg-no-repeat">
+    <header class="mx-auto flex max-w-[42rem] flex-wrap items-center justify-between gap-4 px-6 pt-8 pb-4">
+      <a href="../" class="inline-flex items-center gap-2.5 font-display text-2xl font-semibold">
+        <img src="../../desktop/src-tauri/icons/128x128@2x.png" width="32" height="32" alt="" class="size-8" />
+        PlayFX
+      </a>
+      <nav class="flex gap-4 text-sm text-white/65" aria-label="About PlayFX">
+        <a class="text-foreground" href="./" aria-current="page">Support</a>
+        <a class="hover:text-foreground" href="../privacy/">Privacy</a>
+        <a class="hover:text-foreground" href="../terms/">Terms</a>
+      </nav>
+    </header>
+
+    <main class="mx-auto max-w-[42rem] px-6 pt-10 pb-20">
+      <h1 class="font-display text-5xl leading-tight font-semibold">Support</h1>
+      <p class="mt-2 text-sm text-white/50">Answers to common problems, and how to reach us</p>
+
+      <div class="mt-10 flex flex-col gap-4 text-[1.0625rem] leading-[1.7] text-white/80 [&_a]:text-ice [&_a]:underline [&_a]:decoration-ice/40 [&_a]:underline-offset-2 [&_a:hover]:decoration-ice [&_code]:text-[0.9em] [&_code]:text-white/90 [&_h2]:mt-6 [&_h2]:font-display [&_h2]:text-2xl [&_h2]:leading-snug [&_h2]:font-semibold [&_h2]:text-foreground [&_strong]:font-medium [&_strong]:text-foreground [&_ul]:flex [&_ul]:list-disc [&_ul]:flex-col [&_ul]:gap-2 [&_ul]:pl-5 [&_li]:marker:text-white/30">
+        <p class="text-lg text-white/90">
+          Write to <a href="mailto:hola@blankhexadecimal.com">hola@blankhexadecimal.com</a>, or ask on
+          <a href="https://discord.gg/yuSgts6Exx">the PlayFX Discord</a>, where other players can help too. Say which
+          device and system you're on, which PlayFX version (in Settings), which console, and whether you play at home
+          or away.
+        </p>
+
+        <h2>PlayFX doesn't find my console</h2>
+        <p>
+          The console has to be on, or in rest mode with Stay Connected to the Internet turned on, and on the same
+          network as your device: not a guest Wi-Fi, and with no VPN on. Check that PlayFX may use the local network:
+          on iPhone and iPad in Settings › Privacy &amp; Security › Local Network, on a Mac in System Settings ›
+          Privacy &amp; Security › Local Network. You can also add the console by its IP address.
+        </p>
+
+        <h2>Pairing fails</h2>
+        <p>
+          Pair with the 8-digit code from the console's Settings › System › Remote Play › Pair Device, while the
+          console shows it; it's valid for about 5 minutes. Sign in with the PlayStation account of the console user
+          you'll play as. A PS5 can also pair without a code once you're signed in. What each pairing message means
+          is in <a href="https://github.com/deblanco/PlayFX/blob/main/docs/HELP.md#pairing-failed-what-does-the-message-mean">the
+          help guide</a>.
+        </p>
+
+        <h2>The stream stutters</h2>
+        <p>
+          Put the console on a cable and your device on 5 GHz or 6 GHz Wi-Fi, close to the router. Away from home,
+          let PlayFX choose the bitrate (Auto on a Mac, Automatic on iPhone and iPad). The stats on screen say whether frames are lost on the network or late on the device;
+          <a href="https://github.com/deblanco/PlayFX/blob/main/docs/HELP.md#the-stream-stutters-or-the-picture-hops">the
+          help guide</a> explains what to do about each.
+        </p>
+
+        <h2>Refunds</h2>
+        <p>
+          On the App Store, Apple takes payments and issues refunds: ask at
+          <a href="https://reportaproblem.apple.com">reportaproblem.apple.com</a>. If PlayFX let you down, we'd like to
+          hear about it too.
+        </p>
+
+        <h2>Deleting your data</h2>
+        <p>
+          PlayFX keeps your consoles, your PlayStation sign-in and your settings on your device, and we hold nothing
+          that identifies you. <a href="../privacy/#your-rights">The privacy policy</a> says how to remove all of it.
+        </p>
+
+        <h2>Everything else</h2>
+        <p>
+          Setup step by step, the controls, HDR, haptics and more are in
+          <a href="https://github.com/deblanco/PlayFX/blob/main/docs/HELP.md">the PlayFX help guide</a>.
+        </p>
+      </div>
+    </main>
+
+    <footer class="mx-auto max-w-[42rem] border-t border-white/10 px-6 pt-6 pb-10 text-xs text-balance text-white/45">
+      © 2026 BLANK HEXADECIMAL, S.L. PlayFX is an independent project, not affiliated with or endorsed by Sony
+      Interactive Entertainment. PlayStation, PS5, PS4 and DualSense are trademarks of their owners.
+    </footer>
+  </body>
+</html>
