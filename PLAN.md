@@ -956,6 +956,10 @@ submodule and links StreamCore directly (no C bridge). StreamCore builds for iOS
   ~3 ms a frame, ~21 ms waiting for a drawable (the compositor holds one longer). With three it shows every stream
   frame (62 fps), and ~90 draws a second without glass over the picture, where frame interpolation turns on. macOS
   keeps two (`drawableCount`). A CADisplayLink with an 80–120 Hz range changed nothing, so MTKView still drives draws.
+- *`LocalSubnet`*: whether a console's address is inside the subnet of one of this device's IPv4 interfaces. After rest
+  mode a PS5 stops answering discovery for a while but PSN still lists it, so the iOS app went over the internet and
+  hung ~3 min; it now wakes it on this network first when its address is local (PSN after 20 s if that fails). On the
+  iPad, play right after rest: woken locally, streaming in ~30 s.
 
 ### P4 — build, distribution, compliance
 
