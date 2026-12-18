@@ -307,9 +307,7 @@ public final class StreamRenderer: NSObject, MTKViewDelegate {
 
         let view = MTKView(frame: .zero, device: device)
         view.colorPixelFormat = .bgra8Unorm
-        // Two drawables instead of three: a frame waits at most one refresh for the screen (lower latency;
-        // the GPU work per frame is a few ms, so double buffering doesn't starve).
-        (view.layer as? CAMetalLayer)?.maximumDrawableCount = 2
+        (view.layer as? CAMetalLayer)?.maximumDrawableCount = Self.drawableCount
         view.preferredFramesPerSecond = 120
 
         func pipelines(_ format: MTLPixelFormat) -> Pipelines? {
@@ -709,10 +707,19 @@ public final class StreamRenderer: NSObject, MTKViewDelegate {
 
     public func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
 
+    /// macOS: two drawables instead of three, so a frame waits at most one refresh for the screen (lower latency;
+    /// the GPU work per frame is a few ms, so double buffering doesn't starve). iOS: three, since the compositor
+    /// there holds a drawable for longer (an iPad Pro drew 30–38 times a second with two, every stream frame with three).
+    #if os(macOS)
+    static let drawableCount = 2
+    #else
+    static let drawableCount = 3
+    #endif
+
     public func draw(in view: MTKView) {
         // Switch SDR ↔ HDR before taking the drawable, whose format follows the mode.
         if let layer = view.layer as? CAMetalLayer {
-            if layer.maximumDrawableCount != 2 { layer.maximumDrawableCount = 2 }
+            if layer.maximumDrawableCount != Self.drawableCount { layer.maximumDrawableCount = Self.drawableCount }
             #if os(macOS)
             Self.applyDisplaySync(layer, profile: params.latencyProfile, interpolating: interpolating.withLock { $0 },
                                   fullScreen: view.window?.styleMask.contains(.fullScreen) ?? false)
