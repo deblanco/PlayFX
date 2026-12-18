@@ -71,10 +71,10 @@ final class MLSuperResolution {
     }
 
     /// The scale factor to use: the largest supported one that doesn't overshoot the screen (the rest of
-    /// the upscale is MetalFX's job), else the smallest supported one; nil when there's none.
+    /// the upscale is MetalFX's job); nil when none fits, since a picture larger than the screen is only
+    /// scaled back down (ML's cost for nothing).
     static func scaleFactor(supported: [Float], width: Int, height: Int, target: CGSize) -> Float? {
-        let fitting = supported.filter { Double(Float(width) * $0) <= target.width && Double(Float(height) * $0) <= target.height }
-        return fitting.max() ?? (target.width > Double(width) ? supported.min() : nil)
+        supported.filter { Double(Float(width) * $0) <= target.width && Double(Float(height) * $0) <= target.height }.max()
     }
 
     private var sessions: [GuardedProcessor] = [] // one per tile
