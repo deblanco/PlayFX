@@ -38,7 +38,8 @@ public final class StreamSession: StreamEngineSink {
         case final
         /// Stopped by this client (e.g. replaced by a new session).
         case stopped
-        /// Remote Play is still in use on the console (it is for ~9 s after a session ends): retry soon.
+        /// Remote Play is still in use on the console (it is for ~9 s after a session ends), or not taking sessions
+        /// yet (just woken): retry soon.
         case busy
         /// The connection was lost mid-stream: worth reconnecting.
         case dropped

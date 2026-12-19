@@ -296,6 +296,8 @@ describe("afterQuit", () => {
     expect(unreachableReasons).toHaveLength(4) // PS5 and PS4, each "didn't answer" and "couldn't reach"
     const busy = "The PS5 is already streaming to another device. End that session, or wait a few seconds and try again."
     expect(afterQuit({ ...starting, psnFallback: "aa" }, { ...unreachable, reason: busy })).toBe("end")
+    // Refused outright (the engine says busy): the console is on this network but still starting, so wait it out here.
+    expect(afterQuit({ ...starting, psnFallback: "aa" }, { ...unreachable, kind: "busy" })).toBe("retry-start")
   })
 
   it("reconnects a connected stream that lost its connection, a few times", () => {
@@ -523,7 +525,7 @@ describe("connecting screen", () => {
     expect(connectionTitle("dropped", "PS5")).toBe("Connection lost. Reconnecting to PS5")
     expect(connectionTitle("stalled", "PS5")).toBe("The picture stopped. Reconnecting to PS5")
     expect(connectionTitle("apply", "PS5")).toBe("Reconnecting to PS5 with the new settings")
-    expect(connectionTitle("starting", "PS5")).toBe("PS5 is finishing its last session")
+    expect(connectionTitle("starting", "PS5")).toBe("Waiting for PS5 to be ready")
     expect(connectionTitle("network", "PS5")).toBe("Your network changed. Reconnecting to PS5")
   })
 

@@ -41,6 +41,7 @@ import {
   psnHostId,
   renderParams,
   streamOptions,
+  unreachableReasons,
   type Capabilities,
   type DropSample,
   type FrameSample,
@@ -568,6 +569,9 @@ export const reconnectRetryDelay = "1500 millis"
 /** Over the internet, how long the console needs after a stop before PSN can set up a new session. */
 export const internetReconnectSettle = "10 seconds"
 export const reconnectGiveUpMs = 30_000
+/** A console that refuses the session outright is on the network but not taking sessions yet: after PSN pairing
+ * woke a PS5, it refused for 31 s while discovery already called it ready (2026-12-19). */
+export const refusedGiveUpMs = 60_000
 export const reconnectAnswerTimeout = "15 seconds"
 /** Over the internet, PSN setup alone can take up to ~30 s per step. */
 export const remoteAnswerTimeout = "2 minutes"
@@ -576,7 +580,8 @@ export const remoteAnswerTimeout = "2 minutes"
 export const stableAfter = "60 seconds"
 export const waitUntilStable: Effect.Effect<void> = Effect.sleep(stableAfter)
 
-type Answer = "connected" | "busy"
+/** Connected, or busy with the console's reason (in use, or not taking sessions yet). */
+type Answer = { readonly connected: true } | { readonly connected: false; readonly reason: string }
 
 /** Starts a stream and waits for the console's answer: connected (or asking for the login PIN), busy,
  * or any other quit as a failure. The replaced session's own "stopped" quit can arrive meanwhile and
@@ -592,8 +597,9 @@ const attemptStream = (
       const answer = yield* Deferred.make<Answer, ReconnectFailed>()
       yield* Effect.acquireRelease(
         core.onStreamEvent((event) => {
-          if (event.type === "connected" || event.type === "loginPin") Deferred.doneUnsafe(answer, Effect.succeed("connected"))
-          else if (event.type === "quit" && event.kind === "busy") Deferred.doneUnsafe(answer, Effect.succeed("busy"))
+          if (event.type === "connected" || event.type === "loginPin") Deferred.doneUnsafe(answer, Effect.succeed({ connected: true }))
+          else if (event.type === "quit" && event.kind === "busy")
+            Deferred.doneUnsafe(answer, Effect.succeed({ connected: false, reason: event.reason }))
           else if (event.type === "quit" && event.kind !== "stopped")
             Deferred.doneUnsafe(answer, Effect.fail(new ReconnectFailed({ message: `Reconnect failed: ${event.reason}` })))
         }),
@@ -620,11 +626,14 @@ export const reconnect = (
     const started = yield* Clock.currentTimeMillis
     const loop: Effect.Effect<void, CoreError | ReconnectFailed, Core> = Effect.suspend(() =>
       Effect.flatMap(attemptStream(console, settings, psnDuid), (answer) =>
-        answer === "connected"
+        answer.connected
           ? Effect.void
           : Effect.gen(function* () {
-              if ((yield* Clock.currentTimeMillis) - started >= reconnectGiveUpMs) {
-                return yield* new ReconnectFailed({ message: "The console is still busy. Try again in a moment." })
+              // A console that kept refusing isn't busy: its own words say what to check.
+              const refused = unreachableReasons.includes(answer.reason)
+              if ((yield* Clock.currentTimeMillis) - started >= (refused ? refusedGiveUpMs : reconnectGiveUpMs)) {
+                const message = refused ? answer.reason : "The console is still busy. Try again in a moment."
+                return yield* new ReconnectFailed({ message })
               }
               yield* Effect.logInfo(`The console is busy; retrying in ${reconnectRetryDelay}`)
               yield* Effect.sleep(reconnectRetryDelay)

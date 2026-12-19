@@ -235,8 +235,10 @@ final class PlayFXEngine: StreamEngine, @unchecked Sendable {
         return Quit(reason: reason, error: end.isError, kind: kind)
     }
 
-    /// A start that failed: the console being busy is retried, anything else is final (a connection that was never
-    /// made isn't "dropped").
+    /// A start that failed: the console being busy is retried, and so is a session init it refused outright (TCP RST):
+    /// the console is there but Remote Play isn't taking sessions yet, as for a few seconds after PSN pairing woke it
+    /// while discovery already calls it ready. Anything else is final (a connection that was never made isn't
+    /// "dropped").
     static func quit(forStartFailure error: Error, console: StreamConsoleName) -> Quit {
         if let failure = error as? InternetStartError {
             if case .cancelled = failure { return stopped }
@@ -251,7 +253,7 @@ final class PlayFXEngine: StreamEngine, @unchecked Sendable {
         let end = failure.endReason
         return Quit(
             reason: failure.userMessage(console: console), error: end?.isError ?? true,
-            kind: end?.code == .consoleBusy ? .busy : .final)
+            kind: end?.code == .consoleBusy || end?.code == .sessionInitRefused ? .busy : .final)
     }
 
     private static let stopped = Quit(reason: "Stopped", error: false, kind: .stopped)

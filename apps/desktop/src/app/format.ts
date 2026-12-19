@@ -628,7 +628,7 @@ export const connectionTitle = (reconnecting: Reconnecting, consoleName: string)
     case "apply":
       return `Reconnecting to ${consoleName} with the new settings`
     case "starting":
-      return `${consoleName} is finishing its last session`
+      return `Waiting for ${consoleName} to be ready`
     case false:
       return `Connecting to ${consoleName}`
   }

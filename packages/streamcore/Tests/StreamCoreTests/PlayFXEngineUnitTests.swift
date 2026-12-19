@@ -153,7 +153,11 @@ import Testing
     @Test func aFailedStartMapsToBusyFinalOrStopped() {
         func quit(_ error: Error) -> PlayFXEngine.Quit { PlayFXEngine.quit(forStartFailure: error, console: .ps5) }
         #expect(quit(StreamStartError.session(.consoleBusy, stage: .sessionInit)).kind == .busy)
-        #expect(quit(StreamStartError.session(.noAnswer(.connectionRefused), stage: .sessionInit)) .kind == .final)
+        // Refused outright: a console that's there but not taking sessions yet (just woken).
+        let refused = quit(StreamStartError.session(.noAnswer(.connectionRefused), stage: .sessionInit))
+        #expect(refused.kind == .busy && refused.error && refused.reason.contains("didn't answer"))
+        // Silent (timed out): not there at all, so no retry.
+        #expect(quit(StreamStartError.session(.noAnswer(.timeout), stage: .sessionInit)).kind == .final)
         // A connection that was never made isn't "dropped", even where the library calls its end that.
         let failed = quit(StreamStartError.stream(StreamEndReason(code: .streamFailed), detail: "no HelloReply"))
         #expect(failed.kind == .final && failed.error)
@@ -280,7 +284,7 @@ import Testing
 extension Serial {
     @Suite struct PlayFXEngineSelectionTests {
         /// The public initialiser starts the PlayFX engine: on an unused loopback port it is refused at once, as
-        /// PlayFXProtocol reports it (final, an error), and a stop after that adds nothing.
+        /// PlayFXProtocol reports it (busy, an error: a refusal is retried), and a stop after that adds nothing.
         @Test func thePublicInitialiserStartsThePlayFXEngine() async throws {
             var options = CoreSession.Options()
             options.audio = false
@@ -288,7 +292,7 @@ extension Serial {
             let seen = LockedLines()
             session.onEvent = { seen.append(label($0)) }
             #expect(await waitUntil { !seen.lines.isEmpty })
-            #expect(seen.lines.count == 1 && seen.lines[0].hasPrefix("quit final true "))
+            #expect(seen.lines.count == 1 && seen.lines[0].hasPrefix("quit busy true "))
             session.stop()
             #expect(seen.lines.count == 1)
         }

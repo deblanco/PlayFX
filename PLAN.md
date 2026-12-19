@@ -3,7 +3,9 @@
 Roadmap and gap list for **PlayFX** — a macOS PS5 (and PS4) Remote Play client.
 Status legend: ✅ done · 🔶 partial · ❌ not started.
 
-Last updated 2026-12-19, after **the Mac App Store listing**: set up in App Store Connect with `asc`, and the
+Last updated 2026-12-19, after **Play right after pairing through PSN**: a PS5 that PSN pairing just woke refuses
+sessions for about 30 s while discovery already calls it ready; a refused start now retries on the home network
+(up to 60 s) instead of falling back to PSN (TS 482 tests, StreamCore 573). Before that, **the Mac App Store listing**: set up in App Store Connect with `asc`, and the
 first store build (0.3.0) uploaded; export compliance answered as exempt in Info.plist (App Store release script
 142 checks); the listing's own notes are private. Before that, **two editions, GitHub and the Mac App Store**: one code base, the edition picked at
 build time by a Cargo feature (`appstore`); the store edition is sandboxed, without the updater or Steady Wi-Fi,
@@ -1516,8 +1518,20 @@ in a normal tab). StreamCore keeps its iOS target in `Package.swift`, but nothin
   - ✅ The listing (2026-12-19): set up in App Store Connect with `asc`, the distribution certificates and the
     profile made through the API, and the first store build (0.3.0) uploaded with `release-appstore.sh`. The
     listing's texts, status and remaining steps are kept in private notes, not in this public repo. Seen on the
-    way: a home-network stream dropped right after connecting (PSN worked), and the main thread spends most of
-    its time in `nextDrawable` (in 0.3.0 too); both still to look into.
+    way: a home-network stream dropped right after connecting in the dev build (it had no Local Network access;
+    the store build streams on the home network), and the main thread spends most of its time in `nextDrawable`
+    (in 0.3.0 too), still to look into.
+  - ✅ Play right after pairing through PSN (2026-12-19): PSN pairing wakes a PS5 in rest, and discovery calls it
+    ready at once, but for about 30 s its Remote Play port refuses connections (TCP RST). Play went to the home
+    network, was refused within a second ("didn't answer"), and fell back to PSN, which took 41 s or failed. A
+    refused session init now counts as busy (`PlayFXEngine.quit(forStartFailure:)`), so Play retries on the home
+    network every 1.5 s, for up to 60 s for a refusal (30 s for a console in use), showing "Waiting for <console>
+    to be ready", and gives up with the console's own reason. A silent console (timeout) still goes to PSN at
+    once. Waking from rest with Play alone was never affected (the store build: ready in 9 s, connected 11 s
+    later). Verified on the test PS5 with the store `--dev` build, twice: forget, rest, pair with no code, Play
+    at once; refused 19 to 21 times over about 30 s, then connected on the home network. Tests: the engine
+    mapping (refused is busy, a timeout is final), the 60 s window and its message, and `afterQuit` (TS 482,
+    StreamCore 573).
   - ✅ Export compliance (2026-12-19): exempt, so `ITSAppUsesNonExemptEncryption` is `false` in the shared
     Info.plist and App Store Connect stops asking for each build; the first build was answered the same way through
     the API. `scripts/test-release-appstore.sh` checks that an app with the key passes without the warning (142
@@ -1999,4 +2013,5 @@ and the network console round.
    setup in the Apple Developer portal and App Store Connect (certificates, App ID, profile, agreements, API
    key); the manual checklist `scripts/release-appstore.sh --dev --run` prints, with the screen unlocked (the
    run itself and the crash check passed); `--no-upload`, then the first TestFlight build; the sandbox hardware round (haptics over USB and
-   Bluetooth, microphone, pairing); then submit. *(P4)*
+   Bluetooth, microphone, pairing); a new store build with the fix for Play right after PSN pairing; then
+   submit. *(P4)*

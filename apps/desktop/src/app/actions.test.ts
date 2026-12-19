@@ -635,6 +635,40 @@ describe("reconnect", () => {
     }).pipe(Effect.provide(layer))
   })
 
+  it.effect("retries a console that refuses the session until it takes it (just woken)", () => {
+    const { core, layer } = setup()
+    const refused = "The PS5 didn't answer. Check that it's on and on the same network as this Mac."
+    return Effect.gen(function* () {
+      const fiber = yield* begin
+      core.emitStream({ type: "quit", reason: refused, error: true, kind: "busy" })
+      yield* TestClock.adjust(actions.reconnectRetryDelay)
+      expect(core.service.startStream).toHaveBeenCalledTimes(2)
+      core.emitStream({ type: "connected" })
+      expect((yield* Fiber.join(fiber))._tag).toBe("Success")
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect("gives up on a console that keeps refusing with its own reason", () => {
+    const { core, layer } = setup()
+    const refused = "The PS5 didn't answer. Check that it's on and on the same network as this Mac."
+    return Effect.gen(function* () {
+      const fiber = yield* begin
+      // Still waiting where a busy console would have been given up on (the PS5 took 31 s after PSN pairing).
+      for (let i = 0; i < 25; i++) {
+        core.emitStream({ type: "quit", reason: refused, error: true, kind: "busy" })
+        yield* TestClock.adjust(actions.reconnectRetryDelay)
+      }
+      expect(core.service.startStream).toHaveBeenCalledTimes(26)
+      for (let i = 0; i < 20; i++) {
+        core.emitStream({ type: "quit", reason: refused, error: true, kind: "busy" })
+        yield* TestClock.adjust(actions.reconnectRetryDelay)
+      }
+      const exit = yield* Fiber.join(fiber)
+      expect(String(exit)).toContain(refused)
+      expect(String(exit)).not.toContain("still busy")
+    }).pipe(Effect.provide(layer))
+  })
+
   it.effect("fails with the console's reason on an error quit", () => {
     const { core, layer } = setup()
     return Effect.gen(function* () {
