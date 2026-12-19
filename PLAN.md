@@ -1519,7 +1519,9 @@ submodule and links StreamCore directly (no C bridge). StreamCore builds for iOS
     dependencies cached (Swatinem/rust-cache, one cache per edition); SwiftPM's build folders aren't cached,
     since every checkout renews the file dates SwiftPM rebuilds from. The repo is public, so GitHub's macOS runners
     bill nothing either way (the run timing API: 0 billable ms). Measured on the first run (all jobs, since the
-    workflow changed): StreamCore 3 min, web 1, Rust 6, App Store 6.5, against 20 for the old job.
+    workflow changed): StreamCore 3 min, web 1, Rust 6, App Store 6.5, against 20 for the old job; with the Swift tests one at
+    a time, a run that changes everything takes 7 min 44 s (PlayFXProtocol is the longest job), and a docs-only push
+    runs only the `changes` job.
     The Swift tests still run one at a time: run in parallel they failed. On CI, 10 PlayFXProtocol tests that time
     wall-clock waits under load (`asyncDiscoveryStopsPromptlyWhenCancelled`, under 3 s, took 7.9;
     `deadlineDoesNotWaitForABodyThatIgnoresCancellation`; `pingsAtTheIntervalAndSurvivesWhilePongsCome`;
