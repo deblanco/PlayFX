@@ -151,16 +151,10 @@ The two possible answers:
 2. **Standard encryption, not only the OS's** (`YES`): App Store Connect asks for the French declaration for
    France, and the US annual self-classification report to BIS is due each year by 1 February.
 
-Until the answer is decided, `ITSAppUsesNonExemptEncryption` is
-deliberately left out of Info.plist: App Store Connect then asks the questions for each build ("Missing
-Compliance" in TestFlight), which is safe, and the release script prints a warning. Once decided, add the key to
-the shared `apps/desktop/src-tauri/Info.plist` (harmless in the GitHub edition; a store-only Info.plist would
-replace the file, not merge with it):
-
-```xml
-<key>ITSAppUsesNonExemptEncryption</key>
-<false/>
-```
+The answer is **exempt** (decided 2026-12-19): `ITSAppUsesNonExemptEncryption` is `false` in the shared
+`apps/desktop/src-tauri/Info.plist` (harmless in the GitHub edition; a store-only Info.plist would replace the
+file, not merge with it), so App Store Connect doesn't ask for each build. The release script warns if the key
+goes missing.
 
 ## Screenshots
 
@@ -220,9 +214,9 @@ reports symbolicate.
   command in `scripts/release-appstore.sh` (the app then lands in
   `target/appstore/universal-apple-darwin/release/bundle/macos`), and change its arm64 checks (`check_app`'s
   `lipo` and `make_pkg`'s `hostArchitectures`). StreamCore must then build and pass its tests for x86_64 too.
-- **"Missing Compliance"** in TestFlight: the build waits for the export compliance answer. Answer it in the
-  build's page (see [Export compliance](#export-compliance)); it stops once `ITSAppUsesNonExemptEncryption` is
-  in Info.plist.
+- **"Missing Compliance"** in TestFlight: the build waits for the export compliance answer, which happens only
+  when `ITSAppUsesNonExemptEncryption` is missing from Info.plist (see [Export compliance](#export-compliance)).
+  Answer it in the build's page, or `asc builds update --build-id <id> --uses-non-exempt-encryption=false`.
 - **An expired profile** (the script says "it expired"): renew the Apple Distribution certificate if it expired
   too, make a new Mac App Store Connect profile with it, and download it to the same path.
 - **Never `installer -store`** the `.pkg` on a Mac whose /Applications holds the GitHub copy: it installs

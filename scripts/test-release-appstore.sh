@@ -358,6 +358,10 @@ APP_OK="$(store_app ok)"
 check_store "$APP_OK"
 check "a good store app passes" test "$rc" -eq 0
 check "  warning that ITSAppUsesNonExemptEncryption isn't set" out_has "no ITSAppUsesNonExemptEncryption"
+APP_ENC="$(store_app enc "" "" 'plutil -insert ITSAppUsesNonExemptEncryption -bool NO Contents/Info.plist')"
+check_store "$APP_ENC"
+check "a store app with the encryption answer passes" test "$rc" -eq 0
+check "  without the warning" out_lacks "ITSAppUsesNonExemptEncryption"
 run check_app "$APP_OK" store "$STORE_BUNDLE_ID" "$BUILD_NO" "$STORE_PROFILE"
 check "signed ad hoc, not with Apple Distribution: fails" bash -c "test $rc -ne 0 && grep -q 'Apple Distribution certificate' '$TMP/out'"
 APP_DEV="$(make_app dev "$DEV_BUNDLE_ID" "$BUILD_NO" "$TMP/dev.plist" clean)"

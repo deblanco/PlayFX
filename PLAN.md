@@ -4,7 +4,8 @@ Roadmap and gap list for **PlayFX** — a macOS PS5 (and PS4) Remote Play client
 Status legend: ✅ done · 🔶 partial · ❌ not started.
 
 Last updated 2026-12-19, after **the Mac App Store listing**: set up in App Store Connect with `asc`, and the
-first store build (0.3.0) uploaded; the listing's own notes are private. Before that, **two editions, GitHub and the Mac App Store**: one code base, the edition picked at
+first store build (0.3.0) uploaded; export compliance answered as exempt in Info.plist (App Store release script
+142 checks); the listing's own notes are private. Before that, **two editions, GitHub and the Mac App Store**: one code base, the edition picked at
 build time by a Cargo feature (`appstore`); the store edition is sandboxed, without the updater or Steady Wi-Fi,
 with crash reports from MetricKit, and `scripts/release-appstore.sh` builds, checks and uploads it (see P4, "Two
 editions"; TS 480 tests; Rust 138 (GitHub) and 120 (store), 93.9% and 94.0% lines; StreamCore 573 and 564 in the
@@ -1511,12 +1512,16 @@ in a normal tab). StreamCore keeps its iOS target in `Package.swift`, but nothin
     Connect profile; the App Store Connect setup and a Team API key stored in the keychain; the first TestFlight upload (and confirming altool's
     flags on it); a look at the store window with the screen unlocked; the hardware round in the sandbox
     (DualSense haptics over USB and Bluetooth, the microphone, pairing into the store keychain items); the
-    export compliance answer (`ITSAppUsesNonExemptEncryption`); the listing's own steps (kept in private notes).
+    listing's own steps (kept in private notes).
   - ✅ The listing (2026-12-19): set up in App Store Connect with `asc`, the distribution certificates and the
     profile made through the API, and the first store build (0.3.0) uploaded with `release-appstore.sh`. The
     listing's texts, status and remaining steps are kept in private notes, not in this public repo. Seen on the
     way: a home-network stream dropped right after connecting (PSN worked), and the main thread spends most of
     its time in `nextDrawable` (in 0.3.0 too); both still to look into.
+  - ✅ Export compliance (2026-12-19): exempt, so `ITSAppUsesNonExemptEncryption` is `false` in the shared
+    Info.plist and App Store Connect stops asking for each build; the first build was answered the same way through
+    the API. `scripts/test-release-appstore.sh` checks that an app with the key passes without the warning (142
+    checks).
 
 ---
 
@@ -1994,4 +1999,4 @@ and the network console round.
    setup in the Apple Developer portal and App Store Connect (certificates, App ID, profile, agreements, API
    key); the manual checklist `scripts/release-appstore.sh --dev --run` prints, with the screen unlocked (the
    run itself and the crash check passed); `--no-upload`, then the first TestFlight build; the sandbox hardware round (haptics over USB and
-   Bluetooth, microphone, pairing); the export compliance and age rating answers; then submit. *(P4)*
+   Bluetooth, microphone, pairing); then submit. *(P4)*
