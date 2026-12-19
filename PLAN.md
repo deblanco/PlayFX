@@ -3,7 +3,9 @@
 Roadmap and gap list for **PlayFX** — a macOS PS5 (and PS4) Remote Play client.
 Status legend: ✅ done · 🔶 partial · ❌ not started.
 
-Last updated 2026-12-19, after **the review fixes for the game sound kept when the mic opens**: the restart runs off
+Last updated 2026-12-20, after **version 0.3.2**: the game sound kept when the mic opens with headphones or another
+output (issue #11), and the app's Help opening the new help page on the site, in the GitHub release (not the App
+Store build). Before that, 2026-12-19, **the review fixes for the game sound kept when the mic opens**: the restart runs off
 AVAudioEngine's notification queue (restarting or freeing the engine there can deadlock), takes the output's new
 hardware format explicitly, and a failed restart is tried again 8 times, 0.25 s apart. Before that, **the game sound
 kept when the mic opens** (issue #11): turning the mic on with
@@ -1522,6 +1524,9 @@ submodule and links StreamCore directly (no C bridge). StreamCore builds for iOS
   [v0.3.1](https://github.com/deblanco/PlayFX/releases/tag/v0.3.1) (2026-12-19): a PS5 whose session ID doesn't
   fit the expected layout plays again (issue #10), Play right after pairing through PSN waits for the console on
   the home network, and ML upscaling never makes the picture larger than the screen.
+  [v0.3.2](https://github.com/deblanco/PlayFX/releases/tag/v0.3.2) (2026-12-20, GitHub only): the game sound
+  comes back when the mic opens with Bluetooth headphones, an HDMI screen or wired earphones (issue #11), and Help
+  opens the searchable help page on the site.
 - 🔶 **Packaging** *(built and launched; Developer ID certificate in the keychain; notarization profile `playfx` in the keychain: an App Store Connect API key, Developer access)*: bundle ID
   `dev.deblanco.playfx`, macOS 13+, hardened runtime with only the microphone entitlement,
   `NSLocalNetworkUsageDescription` (a shipped app gets its own local-network prompt, unlike dev runs from
@@ -2029,7 +2034,7 @@ and the network console round.
    1080p30 / 20 Mbps with frame interpolation filling toward the screen's rate, and a profile saved as "GTA VI" before shows as "GTA VI (saved)". *(P1)*
 5. ~~Keychain credential storage~~ (done). *(P2)*
 6. ~~Packaging + AGPL/licensing + CI, and the first public release~~ (done 2026-11-20: the repo is public and
-   [v0.1.0](https://github.com/deblanco/PlayFX/releases/tag/v0.1.0) ships the notarized DMG; v0.2.0 to v0.2.4, v0.3.0 and v0.3.1 followed). `release.sh` now survives a notarytool
+   [v0.1.0](https://github.com/deblanco/PlayFX/releases/tag/v0.1.0) ships the notarized DMG; v0.2.0 to v0.2.4, v0.3.0, v0.3.1 and v0.3.2 followed). `release.sh` now survives a notarytool
    status timeout and staples the `.app` too (built and tested with a fake notarytool); left: its first real run,
    at the next release. *(P4)*
 6b. **Release 0.2.4 with the updater, then verify the in-app update with 0.2.5** (built 2026-11-21, see "In-app
