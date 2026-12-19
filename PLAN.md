@@ -3,7 +3,8 @@
 Roadmap and gap list for **PlayFX** — a macOS PS5 (and PS4) Remote Play client.
 Status legend: ✅ done · 🔶 partial · ❌ not started.
 
-Last updated 2026-12-19, after **the reports Worker on its own host name**: the app sends to
+Last updated 2026-12-19, after **version 0.3.0**: the first release on PlayFXProtocol, with internet play,
+the reports and the rest since 0.2.4. Before that, **the reports Worker on its own host name**: the app sends to
 `playfx-reports.blankhexadecimal.com`, and the Worker's workers.dev address is off. Before that, **CI made deterministic**: 13 of the last 30 CI runs had failed, always in a Swift test
 that passed on a re-run. All 27 tests that failed only sometimes (in CI's history or under load) now wait on the
 event or on a clock the test moves, instead of on wall time; each passed 30 to 50 runs in a row with every core busy.
@@ -1426,6 +1427,11 @@ in a normal tab). StreamCore keeps its iOS target in `Package.swift`, but nothin
   256-slot video queue, the Touchpad touches switch, the built-in GTA VI profile and new Recommended defaults,
   Steady Wi-Fi suggested at Play, the Misc tab and why HDR gets no frame generation; every suite passed (TS 425,
   Swift 413 in both modes, Rust 74, chiaki-ng 150).
+  [v0.3.0](https://github.com/deblanco/PlayFX/releases/tag/v0.3.0) (2026-12-19): PlayFX on its own Remote Play
+  protocol (PlayFXProtocol; libchiaki gone, the app proprietary), internet play through PSN with hole punching,
+  PIN-less pairing over PSN, the remote microphone, USB DualSense haptics, RIFE as a frame-interpolation engine,
+  latency profiles, why there's no picture, anonymous crash and error reports, and the Discord community; every
+  suite passed in CI and in release.sh (TS 474, PlayFXProtocol 913, StreamCore 559 in both modes, Rust 123).
 - 🔶 **Packaging** *(built and launched; Developer ID certificate in the keychain; notarization profile `playfx` in the keychain: an App Store Connect API key, Developer access)*: bundle ID
   `dev.deblanco.playfx`, macOS 13+, hardened runtime with only the microphone entitlement,
   `NSLocalNetworkUsageDescription` (a shipped app gets its own local-network prompt, unlike dev runs from
@@ -1831,7 +1837,7 @@ and the network console round.
    1080p30 / 20 Mbps with frame interpolation filling toward the screen's rate, and a profile saved as "GTA VI" before shows as "GTA VI (saved)". *(P1)*
 5. ~~Keychain credential storage~~ (done). *(P2)*
 6. ~~Packaging + AGPL/licensing + CI, and the first public release~~ (done 2026-11-20: the repo is public and
-   [v0.1.0](https://github.com/deblanco/PlayFX/releases/tag/v0.1.0) ships the notarized DMG; v0.2.0 to v0.2.4 followed). `release.sh` now survives a notarytool
+   [v0.1.0](https://github.com/deblanco/PlayFX/releases/tag/v0.1.0) ships the notarized DMG; v0.2.0 to v0.2.4 and v0.3.0 followed). `release.sh` now survives a notarytool
    status timeout and staples the `.app` too (built and tested with a fake notarytool); left: its first real run,
    at the next release. *(P4)*
 6b. **Release 0.2.4 with the updater, then verify the in-app update with 0.2.5** (built 2026-11-21, see "In-app
