@@ -4,11 +4,13 @@ import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, 
 import { Button } from "@/components/ui/button"
 import type { AppServices } from "@/core/runtime"
 import type { UpdateCheck } from "@/core/updater"
+import { useEdition } from "./edition"
 import { useFork, useRun, useRuntime } from "./runtime"
 import * as updates from "./selfUpdate"
 
 // A newer release: a banner on Home (never over the stream) offers it; "Update" downloads, verifies and
-// installs it, then restarts PlayFX. Nothing installs or restarts while a stream runs.
+// installs it, then restarts PlayFX. Nothing installs or restarts while a stream runs. The GitHub edition's only:
+// in the App Store edition (and until the edition is known) nothing here checks, calls the updater or shows.
 
 export type UpdatePhase =
   | { readonly kind: "idle" }
@@ -56,27 +58,30 @@ const useAttempt = () => {
 
 const ignore = () => undefined
 
-const useUpdatesState = (streaming: boolean): Updates => {
+/** `enabled`: the GitHub edition. Otherwise nothing is checked or read, and no update is ever available. */
+const useUpdatesState = (streaming: boolean, enabled: boolean): Updates => {
   const run = useRun()
   const attempt = useAttempt()
   const [available, setAvailable] = useState<string | undefined>(undefined)
   const [dismissed, setDismissed] = useState<string | undefined>(undefined)
   const [phase, setPhase] = useState<UpdatePhase>(idle)
   useEffect(() => {
-    attempt(updates.loadDismissedUpdate, (version) => { setDismissed(Option.getOrUndefined(version)) }, ignore)
-  }, [attempt])
+    if (enabled) attempt(updates.loadDismissedUpdate, (version) => { setDismissed(Option.getOrUndefined(version)) }, ignore)
+  }, [attempt, enabled])
   // The app's own notion of playing (from Play until back home), which StreamCore's session misses while a
-  // stream starts or reconnects: read before restarting, and handed to the native side, which refuses to
-  // install or restart meanwhile.
+  // stream starts or reconnects: read before restarting. (The app tells the native side, which refuses to
+  // install or restart meanwhile.)
   const playing = useRef(streaming)
   useEffect(() => {
     playing.current = streaming
-    attempt(updates.setPlaying(streaming), ignore, ignore)
-  }, [attempt, streaming])
+  }, [streaming])
   useFork(
     useMemo(
-      () => updates.checkPeriodically((check) => { if (check.status === "available") setAvailable(check.version) }),
-      [],
+      () =>
+        enabled
+          ? updates.checkPeriodically((check) => { if (check.status === "available") setAvailable(check.version) })
+          : Effect.void,
+      [enabled],
     ),
   )
   const checked = useCallback((check: UpdateCheck) => {
@@ -126,9 +131,11 @@ const useUpdatesState = (streaming: boolean): Updates => {
 
 const UpdatesContext = createContext<Updates | null>(null)
 
-/** One update state for the app: the background check, the Home banner and the Diagnostics check share it. */
+/** One update state for the app: the background check, the Home banner and the Diagnostics check share it. It
+ * stays mounted in every edition (so the screens under it never remount when the edition becomes known), and
+ * does nothing outside the GitHub edition. */
 export const UpdatesProvider = ({ streaming, children }: { readonly streaming: boolean; readonly children: ReactNode }) => (
-  <UpdatesContext value={useUpdatesState(streaming)}>{children}</UpdatesContext>
+  <UpdatesContext value={useUpdatesState(streaming, useEdition() === "github")}>{children}</UpdatesContext>
 )
 
 export const useUpdates = (): Updates => {
@@ -194,8 +201,12 @@ export const UpdateBanner = () => {
   )
 }
 
-/** Settings › Diagnostics: "Check for updates" next to `children` (the version), and what it found below. */
-export const UpdateCheckRow = ({ children }: { readonly children: ReactNode }) => {
+/** Settings › Diagnostics: "Check for updates" next to `children` (the version), and what it found below. Only
+ * `children` outside the GitHub edition. */
+export const UpdateCheckRow = ({ children }: { readonly children: ReactNode }) =>
+  useEdition() === "github" ? <CheckRow>{children}</CheckRow> : children
+
+const CheckRow = ({ children }: { readonly children: ReactNode }) => {
   const attempt = useAttempt()
   const { checked } = useUpdates()
   const [checking, setChecking] = useState(false)

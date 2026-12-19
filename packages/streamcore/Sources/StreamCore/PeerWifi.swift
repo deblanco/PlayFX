@@ -10,6 +10,9 @@ import os
 /// small helper running as root keeps it off: it stops, and switches AWDL back on, as soon as the marker
 /// file is gone (the user turned it back on) or PlayFX's process has ended (quit or crash). One password
 /// prompt per pause; none to resume. See docs/NETWORK.md.
+///
+/// The App Store edition (APPSTORE) can't: the sandbox runs no root helper, so the pause and its helper are compiled
+/// out there and only the state is read.
 public enum PeerWifi {
     public enum State: String, Codable, Sendable {
         /// No AWDL interface on this Mac.
@@ -32,6 +35,7 @@ public enum PeerWifi {
     /// The interface's name.
     static let interface = "awdl0"
 
+    #if !APPSTORE
     /// While this file exists the helper keeps AWDL off. In the user's own temporary folder (not the shared
     /// /tmp, where another account could create or hold the name), and per process, so a crashed run's
     /// leftover can't make a later one think it's paused. Removed when PlayFX exits.
@@ -73,6 +77,8 @@ public enum PeerWifi {
         return (process.terminationStatus, text)
     }
 
+    #endif
+
     /// Whether the interface is up; nil when there is none. Replaced in tests.
     nonisolated(unsafe) static var interfaceUp: () -> Bool? = {
         var list: UnsafeMutablePointer<ifaddrs>?
@@ -86,7 +92,11 @@ public enum PeerWifi {
 
     /// The state now.
     public static var state: State {
+        #if APPSTORE
+        let ours = false
+        #else
         let ours = FileManager.default.fileExists(atPath: markerPath) && !pausing.withLock { $0 }
+        #endif
         return state(interfaceUp: interfaceUp(), markerExists: ours)
     }
 
@@ -98,6 +108,17 @@ public enum PeerWifi {
         return up ? .active : .off
     }
 
+    #if APPSTORE
+    /// Why the App Store edition can't pause AWDL.
+    static let unavailable = "Steady Wi-Fi isn't available in the App Store edition"
+
+    /// Never pauses in the App Store edition, and starts no process.
+    public static func pause() -> Outcome { .failed(unavailable) }
+
+    /// Nothing of ours to resume in the App Store edition: the state now.
+    @discardableResult
+    public static func resume() -> State { state }
+    #else
     /// What the root helper runs: keep AWDL off while the marker exists and PlayFX (`pid`) is alive, then
     /// switch it back on. `ifconfig` is the tool that switches it (tests: a stand-in that logs what it's asked).
     static func helperCommand(marker: String, pid: Int32, ifconfig: String = "/sbin/ifconfig") -> String {
@@ -154,4 +175,5 @@ public enum PeerWifi {
         }
         return state
     }
+    #endif
 }

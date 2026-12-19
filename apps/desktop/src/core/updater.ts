@@ -37,9 +37,6 @@ export class Updater extends Context.Service<
     readonly install: (onProgress: (percent: number | undefined) => void) => Effect.Effect<void, UpdaterError | UpdateDeferred>
     /** Quits and opens the installed update. Refused (UpdateDeferred) while a stream runs or starts. */
     readonly restart: Effect.Effect<void, UpdaterError | UpdateDeferred>
-    /** Tells the native side whether the app is playing (from Play until it's back home), so it refuses to
-     * install or restart meanwhile, even while StreamCore is between sessions. */
-    readonly setPlaying: (playing: boolean) => Effect.Effect<void, UpdaterError>
     /** Opens a release's page on GitHub in the browser. */
     readonly openReleasePage: (version: string) => Effect.Effect<void, UpdaterError>
   }
@@ -88,7 +85,6 @@ export const UpdaterLive = Layer.effect(
           }),
         ),
       restart: Effect.asVoid(Effect.mapError(call(Schema.Unknown, "update_restart"), deferrable)),
-      setPlaying: (playing) => Effect.asVoid(call(Schema.Unknown, "update_set_playing", { playing })),
       openReleasePage: (version) => Effect.asVoid(call(Schema.Unknown, "open_release_page", { version })),
     }
   }),

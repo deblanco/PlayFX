@@ -60,6 +60,8 @@ unsafe extern "C" {
     pub fn sc_psn_sign_out();
     pub fn sc_psn_pair(request: *const c_char) -> *mut c_char;
     pub fn sc_psn_pair_cancel();
+    pub fn sc_is_app_store_build() -> bool;
+    pub fn sc_crash_diagnostics_start(dir: *const c_char) -> bool;
     fn sc_free(p: *mut c_char);
 }
 
@@ -150,6 +152,12 @@ impl NativeCore for MacCore {
     }
     fn psn_pair_cancel(&self) {
         unsafe { sc_psn_pair_cancel() }
+    }
+    fn is_app_store_build(&self) -> bool {
+        unsafe { sc_is_app_store_build() }
+    }
+    fn start_crash_diagnostics(&self, dir: &str) -> bool {
+        unsafe { sc_crash_diagnostics_start(cstr(dir).as_ptr()) }
     }
     fn session_start(&self, request: &str) -> String {
         take(unsafe { sc_session_start(cstr(request).as_ptr()) })

@@ -72,6 +72,11 @@ pub trait NativeCore: Send + Sync {
     fn psn_pair(&self, request: &str) -> String;
     /// Stops the pairing through PSN under way; its `psn_pair` then replies {"error"}.
     fn psn_pair_cancel(&self);
+    /// Whether StreamCore was built for the App Store edition (it must match the app's `EDITION`).
+    fn is_app_store_build(&self) -> bool;
+    /// Writes each crash diagnostic MetricKit delivers into `dir` (made with mode 0700), as the reports' inbox reads
+    /// them. Once per run; false if `dir` can't be made.
+    fn start_crash_diagnostics(&self, dir: &str) -> bool;
     // main thread
     fn session_start(&self, request: &str) -> String;
     fn session_stop(&self);

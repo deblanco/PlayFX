@@ -343,11 +343,38 @@ final class LoopbackHarness {
         #expect(!result.timestampSource.isEmpty)
     }
 
+    /// The counter the benchmark is given sees every receive thread, one start at the half-way packet and one stop.
+    @Test func theBenchmarkCountsAllocationsWithTheCounterItIsGiven() throws {
+        let counter = FakeAllocationCounter(stopsAt: 1000)
+        let result = try TransportBench.run(transport: "bsd", packets: 400, rate: 4000, allocationCounter: counter)
+        let calls = counter.calls
+        #expect(calls.starts == 1 && calls.stops == 1)
+        #expect(calls.registrations >= result.packetsReceived) // every delivered packet, before and after the start
+        let perPacket = try #require(result.allocationsPerPacket)
+        // 1000 over the packets after the half-way one: at most the second half, at least one.
+        #expect(perPacket >= 1000.0 / 200 && perPacket <= 1000)
+        // Without a counter nothing is counted.
+        #expect(try TransportBench.run(transport: "bsd", packets: 100, rate: 4000).allocationsPerPacket == nil)
+    }
+
     @Test func theBenchmarkChecksItsArguments() {
         #expect(throws: TransportBenchError.self) { try TransportBench.run(transport: "bsd", packets: 0, rate: 1) }
         #expect(throws: TransportBenchError.self) { try TransportBench.run(transport: "bsd", packets: 10, rate: -1) }
         #expect(TransportBenchError.failed("x").description == "x")
     }
+}
+
+/// Stands in for pfxp's libmalloc counter: records the calls, and `stop` returns a set number.
+final class FakeAllocationCounter: BenchAllocationCounter, @unchecked Sendable {
+    struct Calls { var registrations = 0, starts = 0, stops = 0 }
+    private let lock = NSLock()
+    private var _calls = Calls()
+    private let stopsAt: Int
+    init(stopsAt: Int) { self.stopsAt = stopsAt }
+    var calls: Calls { lock.withLock { _calls } }
+    func registerCurrentThread() { lock.withLock { _calls.registrations += 1 } }
+    func start() { lock.withLock { _calls.starts += 1 } }
+    func stop() -> Int { lock.withLock { _calls.stops += 1 }; return stopsAt }
 }
 
 /// A handler for exercising a transport on its own.

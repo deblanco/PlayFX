@@ -89,9 +89,18 @@ struct Fixture {
 
 impl Fixture {
     fn new(sender: FakeSender) -> Self {
+        Self::with_source(sender, CrashSource::Ips)
+    }
+
+    /// `crashes` as MetricKit's inbox instead.
+    fn inbox(sender: FakeSender) -> Self {
+        Self::with_source(sender, CrashSource::MetricKit)
+    }
+
+    fn with_source(sender: FakeSender, source: CrashSource) -> Self {
         let dir = TempDir::new();
         std::fs::create_dir_all(dir.path("crashes")).expect("crashes");
-        let paths = Paths { dir: dir.path("data/reports"), log: dir.path("playfx.log"), crashes: dir.path("crashes") };
+        let paths = Paths { dir: dir.path("data/reports"), log: dir.path("playfx.log"), crashes: dir.path("crashes"), source };
         let sender = sender.leak();
         let queue: &'static ErrorQueue = Box::leak(Box::default());
         let reports = Box::leak(Box::new(Reports::new(
@@ -1198,7 +1207,7 @@ fn the_automatic_mode_waits_after_a_failure() {
 fn sends_one_of_each_kind_to_a_local_worker() {
     let url = std::env::var(ENDPOINT_ENV).expect("PLAYFX_REPORTS_ENDPOINT");
     let dir = TempDir::new();
-    let paths = Paths { dir: dir.path("data/reports"), log: dir.path("playfx.log"), crashes: dir.path("crashes") };
+    let paths = Paths { dir: dir.path("data/reports"), log: dir.path("playfx.log"), crashes: dir.path("crashes"), source: CrashSource::Ips };
     std::fs::create_dir_all(&paths.crashes).expect("crashes");
     let sender: &'static HttpSender = Box::leak(Box::new(HttpSender { timeout: SEND_TIMEOUT }));
     let queue: &'static ErrorQueue = Box::leak(Box::default());
@@ -1337,6 +1346,14 @@ pub(super) fn managed(app: &tauri::App<tauri::test::MockRuntime>) -> impl Drop {
     f.dir
 }
 
+/// `managed`, with MetricKit's inbox as the crash source (the App Store edition).
+#[cfg(feature = "appstore")]
+pub(super) fn managed_inbox(app: &tauri::App<tauri::test::MockRuntime>) -> impl Drop {
+    let f = Fixture::inbox(FakeSender::default());
+    app.manage(ReportsHandle(f.reports));
+    f.dir
+}
+
 /// Names too many or too long for one pattern never stop the scrubber: past the pattern's size limit each name is
 /// matched in turn (ASCII case ignored), and a name over MAX_NAME characters (a bogus console reply) is left out.
 #[test]
@@ -1351,4 +1368,238 @@ fn names_past_the_pattern_limit_are_still_taken_out() {
     assert_eq!(tiny.scrub("café ps5 in the living ROOM"), "<redacted> in the <redacted>");
     let long = "y".repeat(MAX_NAME + 1);
     assert_eq!(Scrubber::new([long.as_str()]).scrub(&long), long);
+}
+
+// MetricKit (the App Store edition).
+
+/// A crash diagnostic as StreamCore writes it into the inbox (hand-written after Apple's MXCrashDiagnostic JSON;
+/// everything a report must never carry is marked FORBIDDEN, or sits under /Users/jappleseed).
+const METRICKIT: &str = include_str!("fixtures/metrickit-crash.json");
+const MX_ID: &str = "mx-20261218T102233-0123456789ab";
+const MX_SIGNATURE: &str = "EXC_BAD_ACCESS SIGSEGV · psrp-desktop+0x1a2b3c · psrp-desktop+0xbadf0 · VideoToolbox+0x14000";
+
+#[test]
+fn a_metrickit_crash_reads_as_an_ips_one_does() {
+    let crash = parse_metrickit(METRICKIT).expect("crash");
+    assert_eq!(crash.signature, MX_SIGNATURE);
+    assert_eq!(crash.at, "2026-12-18T10:22:33Z");
+    assert_eq!(
+        crash.exception,
+        Exception { kind: "EXC_BAD_ACCESS".into(), signal: "SIGSEGV".into(), codes: "0x0000000000000000".into(), subtype: None }
+    );
+    assert_eq!(crash.termination.as_deref(), Some("Namespace SIGNAL, Code 11 Segmentation fault: 11"));
+    assert_eq!(crash.asi, ["*** -[NSArray objectAtIndex:]: index 3 beyond bounds [0 .. 2] in /Users/jappleseed/Movies"]);
+    assert_eq!(crash.faulting_thread, 1);
+    assert_eq!(crash.threads.iter().map(|t| (t.id, t.crashed, t.frames.len())).collect::<Vec<_>>(), [(0, false, 2), (1, true, 4), (2, false, 0)]);
+    // Each frame names its image (distinct by UUID, first seen first) and its offset in it.
+    let frames: Vec<(Option<u64>, u64)> = crash.threads[1].frames.iter().map(|f| (f.image, f.offset)).collect();
+    assert_eq!(frames, [(Some(1), 0x1a2b3c), (Some(1), 0xbadf0), (Some(2), 0x14000), (Some(0), 8192)]);
+    assert!(crash.threads.iter().flat_map(|t| &t.frames).all(|f| f.symbol.is_none()));
+    assert_eq!(
+        crash.images,
+        [
+            Image { name: "libsystem_kernel.dylib".into(), uuid: "9a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9".into(), base: 7_516_191_744, size: 0, arch: "arm64e".into() },
+            Image { name: "psrp-desktop".into(), uuid: "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0".into(), base: 0xffff_fed8, size: 0, arch: "arm64".into() },
+            Image { name: "VideoToolbox".into(), uuid: "11223344-5566-7788-99aa-bbccddeeff00".into(), base: 7_000_000_000, size: 0, arch: "arm64e".into() },
+        ]
+    );
+    // Built into a report, only the whitelisted fields go, scrubbed.
+    let contents = Contents { kind: Kind::Crash, description: None, crash: Some(&crash), errors: &[], log: "" };
+    let body = build(&app_info(), &contents, &Scrubber::new(["jappleseed"])).body;
+    for forbidden in ["FORBIDDEN", "jappleseed", "virtualMemoryRegionInfo", "regionFormat", "bundleIdentifier", "osVersion", "NSRangeException\""] {
+        assert!(!body.contains(forbidden), "{forbidden} in {body}");
+    }
+}
+
+#[test]
+fn metrickit_numbers_have_names() {
+    let names: Vec<String> = [1, 2, 3, 4, 5, 6, 10, 11, 12, 7].into_iter().map(exception_name).collect();
+    assert_eq!(
+        names,
+        ["EXC_BAD_ACCESS", "EXC_BAD_INSTRUCTION", "EXC_ARITHMETIC", "EXC_EMULATION", "EXC_SOFTWARE", "EXC_BREAKPOINT", "EXC_CRASH",
+         "EXC_RESOURCE", "EXC_GUARD", "EXC_7"]
+    );
+    let signals: Vec<String> = [4, 5, 6, 8, 9, 10, 11, 12, 15].into_iter().map(signal_name).collect();
+    assert_eq!(signals, ["SIGILL", "SIGTRAP", "SIGABRT", "SIGFPE", "SIGKILL", "SIGBUS", "SIGSEGV", "SIGSYS", "SIG15"]);
+}
+
+/// Apple documents `offsetIntoBinaryTextSegment` as the offset; some OS versions put the image's load address there.
+/// Either way the frame's image base and offset come out the same.
+#[test]
+fn a_frames_base_and_offset_come_out_right_either_way() {
+    assert_eq!(frame_base_and_offset(0x1_001a_2b3c, 0x1a2b3c), (0x1_0000_0000, 0x1a2b3c));
+    assert_eq!(frame_base_and_offset(0x1_001a_2b3c, 0x1_0000_0000), (0x1_0000_0000, 0x1a2b3c));
+    assert_eq!(frame_base_and_offset(0, 0x40), (0, 0x40));
+    assert_eq!(frame_base_and_offset(0x10, 0x40), (0, 0x40));
+}
+
+/// A diagnostic built from `stacks` and `meta`.
+fn metrickit(stacks: Value, meta: Value) -> String {
+    json!({"format": 1, "timeStampEnd": "2026-12-18T10:22:33Z", "diagnostic": {"callStackTree": {"callStacks": stacks}, "diagnosticMetaData": meta}})
+        .to_string()
+}
+
+/// A chain of `depth` frames in one image, innermost first.
+fn chain(depth: u64) -> Value {
+    (0..depth).rev().fold(Value::Null, |caller, n| {
+        let mut frame = json!({"binaryUUID": "AA-BB", "binaryName": "psrp-desktop", "offsetIntoBinaryTextSegment": 0x100 + n, "address": 0x1_0000_0100_u64 + n});
+        if !caller.is_null() {
+            frame["subFrames"] = json!([caller]);
+        }
+        frame
+    })
+}
+
+#[test]
+fn metrickit_diagnostics_missing_parts_still_read_or_say_why() {
+    for (bad, why) in [
+        ("not json", "unreadable crash diagnostic"),
+        (r#"{"format": 2, "diagnostic": {}}"#, "format"),
+        (r#"{"format": 1}"#, "no diagnostic"),
+        (r#"{"format": 1, "diagnostic": {"diagnosticMetaData": {}}}"#, "no call stacks"),
+    ] {
+        let error = parse_metrickit(bad).expect_err(bad);
+        assert!(error.contains(why), "{bad}: {error}");
+    }
+    // No metadata, no attributed thread, no time: still a crash, of unknown kind, thread 0 first.
+    let bare = json!({"format": 1, "diagnostic": {"callStackTree": {"callStacks": [{"callStackRootFrames": [chain(2)]}]}}}).to_string();
+    let crash = parse_metrickit(&bare).expect("crash");
+    assert_eq!((crash.exception.kind.as_str(), crash.exception.signal.as_str(), crash.exception.codes.as_str()), ("", "", ""));
+    assert_eq!((crash.faulting_thread, crash.termination.clone(), crash.asi.len()), (0, None, 0));
+    assert!(crash.at.ends_with('Z'));
+    assert_eq!(crash.images[0].arch, "arm64");
+    assert_eq!(crash.signature, "psrp-desktop+0x100 · psrp-desktop+0x101");
+    // Unknown numbers, a negative exception code, a frame with no image.
+    let odd = metrickit(
+        json!([{"threadAttributed": true, "callStackRootFrames": [{"offsetIntoBinaryTextSegment": 16, "address": 0}]}]),
+        json!({"exceptionType": 99, "signal": 31, "exceptionCode": -1}),
+    );
+    let crash = parse_metrickit(&odd).expect("crash");
+    assert_eq!(crash.exception, Exception { kind: "EXC_99".into(), signal: "SIG31".into(), codes: "0xffffffffffffffff".into(), subtype: None });
+    assert_eq!(crash.threads[0].frames, [Frame { image: None, offset: 16, symbol: None }]);
+    assert_eq!(crash.signature, "EXC_99 SIG31 · ???+0x10");
+}
+
+#[test]
+fn metrickit_keeps_every_frame_of_the_crashed_thread_and_thread_0_only() {
+    let crash = parse_metrickit(&metrickit(
+        json!([
+            {"threadAttributed": false, "callStackRootFrames": [chain(30)]},
+            {"threadAttributed": false, "callStackRootFrames": [chain(30)]},
+            {"threadAttributed": true, "callStackRootFrames": [chain(30)]},
+        ]),
+        json!({"exceptionType": 10, "signal": 6}),
+    ))
+    .expect("crash");
+    assert_eq!(crash.threads.iter().map(|t| t.frames.len()).collect::<Vec<_>>(), [30, OTHER_THREAD_FRAMES, 30]);
+    assert_eq!(crash.faulting_thread, 2);
+    // One image, its UUID lower-cased.
+    assert_eq!(crash.images.len(), 1);
+    assert_eq!(crash.images[0].uuid, "aa-bb");
+    assert_eq!(crash.images[0].base, 0x1_0000_0000);
+}
+
+impl Fixture {
+    fn inbox_file(&self, name: &str, contents: &str) {
+        std::fs::write(self.reports.paths.crashes.join(name), contents).expect("inbox file");
+    }
+
+    fn inbox_files(&self) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(&self.reports.paths.crashes)
+            .expect("inbox")
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+}
+
+const LAUNCH: &str = "[2026-12-18][11:30:00][INFO][desktop_lib] PlayFX 0.3.0 (e038cd8, App Store) on macOS 27.2 starting";
+
+/// The App Store edition's crashes: each one MetricKit delivered becomes a pending crash (no "first look" rule:
+/// MetricKit delivers each once) with the log of the session before this launch, and leaves the inbox.
+#[test]
+fn metrickit_crashes_are_taken_from_the_inbox() {
+    let f = Fixture::inbox(FakeSender::default());
+    f.log(&format!(
+        "[2026-12-18][11:20:00][INFO][desktop_lib] PlayFX 0.3.0 (e038cd8, App Store) on macOS 27.2 starting\n\
+         [2026-12-18][11:22:30][ERROR][streamcore::video] decode failed\n{LAUNCH}\n[2026-12-18][11:30:05][INFO][desktop_lib] after the launch\n"
+    ));
+    f.inbox_file(&format!("{MX_ID}.json"), METRICKIT);
+    // Still being written, not a diagnostic, a name that isn't an id: left alone.
+    f.inbox_file("mx-20261218T110000-aaaaaaaaaaaa.json.partial", METRICKIT);
+    f.inbox_file("notes.txt", METRICKIT);
+    f.inbox_file(".hidden.json", METRICKIT);
+    assert_eq!(f.reports.scan(), Ok(vec![MX_ID.to_string()]));
+    assert_eq!(f.reports.pending(), json!({"crashes": [{"id": MX_ID, "at": "2026-12-18T10:22:33Z", "signature": MX_SIGNATURE}], "errors": 0}));
+    let pending = f.reports.pending_crashes();
+    assert_eq!(
+        pending[0].1.log,
+        "[2026-12-18][11:20:00][INFO][desktop_lib] PlayFX 0.3.0 (e038cd8, App Store) on macOS 27.2 starting\n\
+         [2026-12-18][11:22:30][ERROR][streamcore::video] decode failed"
+    );
+    assert_eq!(f.inbox_files(), [".hidden.json", "mx-20261218T110000-aaaaaaaaaaaa.json.partial", "notes.txt"]);
+    // Taken once.
+    assert_eq!(f.reports.scan(), Ok(vec![]));
+    assert_eq!(state(&f), json!({"seen": []}));
+    // Sent like any other crash.
+    assert!(preview_and_send(f.reports, &crash_request(MX_ID)).is_ok());
+    assert!(f.reports.pending_crashes().is_empty());
+}
+
+/// Before this launch's line is written (reports start before StreamCore), the last launch line is the one that
+/// received a crash late in its run: its session's log is the one before. With no launch line at all, the log's end.
+#[test]
+fn a_metrickit_crash_keeps_the_log_before_the_launch_that_received_it() {
+    let f = Fixture::inbox(FakeSender::default());
+    f.log(&format!("[2026-12-18][11:22:30][ERROR][streamcore::video] decode failed\n{LAUNCH}\n[2026-12-18][11:40:00][INFO][x] late delivery\n"));
+    let rotated = f.reports.paths.log.parent().expect("log folder").join("playfx_2026-12-18_11-00-00.log");
+    std::fs::write(&rotated, "[2026-12-18][10:00:00][INFO][x] rotated out\n").expect("rotated");
+    f.inbox_file(&format!("{MX_ID}.json"), METRICKIT);
+    f.reports.scan().expect("scan");
+    assert_eq!(f.reports.pending_crashes()[0].1.log, "[2026-12-18][10:00:00][INFO][x] rotated out\n[2026-12-18][11:22:30][ERROR][streamcore::video] decode failed");
+    let plain = Fixture::inbox(FakeSender::default());
+    plain.log("[INFO] one\n[INFO] two\n");
+    plain.inbox_file(&format!("{MX_ID}.json"), METRICKIT);
+    plain.reports.scan().expect("scan");
+    assert_eq!(plain.reports.pending_crashes()[0].1.log, "[INFO] one\n[INFO] two");
+}
+
+/// A diagnostic that can't be read is tried again at the next look, and after READ_TRIES looks dropped from the
+/// inbox; one already taken whose file couldn't be removed then isn't taken twice.
+#[test]
+fn an_unreadable_metrickit_diagnostic_is_tried_then_dropped() {
+    let f = Fixture::inbox(FakeSender::default());
+    f.inbox_file("mx-bad.json", "{\"format\": 1");
+    for look in 1..READ_TRIES {
+        assert_eq!(f.reports.scan(), Ok(vec![]));
+        assert_eq!(state(&f), json!({"seen": [], "tries": {"mx-bad": look}}));
+        assert_eq!(f.inbox_files(), ["mx-bad.json"]);
+    }
+    assert_eq!(f.reports.scan(), Ok(vec![]));
+    assert_eq!(state(&f), json!({"seen": []}));
+    assert!(f.inbox_files().is_empty());
+    // A diagnostic already taken (its id seen) is removed, not taken again.
+    std::fs::write(f.reports.paths.dir.join("state.json"), json!({"seen": [MX_ID]}).to_string()).expect("state");
+    f.inbox_file(&format!("{MX_ID}.json"), METRICKIT);
+    assert_eq!(f.reports.scan(), Ok(vec![]));
+    assert!(f.inbox_files().is_empty() && f.reports.pending_crashes().is_empty());
+    // A missing inbox is nothing found; a data folder that can't be written says so.
+    std::fs::remove_dir_all(&f.reports.paths.crashes).expect("remove");
+    assert_eq!(f.reports.scan(), Ok(vec![]));
+    let blocked = Fixture::inbox(FakeSender::default());
+    blocked.inbox_file(&format!("{MX_ID}.json"), METRICKIT);
+    std::fs::create_dir_all(blocked.dir.path("data")).expect("data");
+    std::fs::write(blocked.dir.path("data/reports"), "").expect("file in the way");
+    assert!(blocked.reports.scan().is_err());
+    assert_eq!(blocked.inbox_files(), [format!("{MX_ID}.json")]);
+}
+
+/// The computer name ("Jane's MacBook Pro") comes from SystemConfiguration, as `scutil --get ComputerName` says it.
+#[test]
+fn the_computer_name_is_left_out_without_starting_a_process() {
+    let scutil = std::process::Command::new("scutil").args(["--get", "ComputerName"]).output().expect("scutil");
+    let name = String::from_utf8_lossy(&scutil.stdout).trim().to_string();
+    assert!(name.is_empty() || mac_names().contains(&name), "{name}: {:?}", mac_names());
 }

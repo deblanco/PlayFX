@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { CoreError } from "@/core/errors"
 import type { PacingStats, PeerWifiReply, PeerWifiState } from "@/core/schema"
 import * as actions from "./actions"
+import { EditionProvider } from "./edition"
 import { RuntimeProvider } from "./runtime"
 import { LinkLine, linkPath, PeerWifiProvider, showsSteadyWifi, SteadyWifiRow, SteadyWifiSection, suggestion } from "./SteadyWifi"
 import { accountId, fakeCore, pairedPs5, renderApp, status, testRuntime, type FakeCore } from "./testing"
@@ -13,7 +14,9 @@ import { accountId, fakeCore, pairedPs5, renderApp, status, testRuntime, type Fa
 const renderWith = (core: FakeCore, element: React.ReactNode) =>
   render(
     <RuntimeProvider runtime={testRuntime(core)}>
-      <PeerWifiProvider>{element}</PeerWifiProvider>
+      <EditionProvider>
+        <PeerWifiProvider>{element}</PeerWifiProvider>
+      </EditionProvider>
     </RuntimeProvider>,
   )
 

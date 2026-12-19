@@ -23,10 +23,11 @@ let package = Package(
             sources: ["src/secp256k1.c", "src/precomputed_ecmult.c", "src/precomputed_ecmult_gen.c"],
             publicHeadersPath: "include",
             cSettings: [.define("ENABLE_MODULE_ECDH", to: "1"), .unsafeFlags(["-w"])]),
-        // Counts allocations through libmalloc's `malloc_logger`, in plain C (the hook runs inside every malloc).
+        // Counts allocations through libmalloc's `malloc_logger`, in plain C (the hook runs inside every malloc). Only
+        // pfxp's transport benchmark and the tests use it: the library never links it, so no app carries the symbol.
         .target(name: "CMallocCounter"),
-        .target(name: "PlayFXProtocol", dependencies: ["CSecp256k1", "CMallocCounter"]),
-        .executableTarget(name: "pfxp", dependencies: ["PlayFXProtocol"]),
+        .target(name: "PlayFXProtocol", dependencies: ["CSecp256k1"]),
+        .executableTarget(name: "pfxp", dependencies: ["PlayFXProtocol", "CMallocCounter"]),
         .target(
             name: "PlayFXProtocolTestSupport", dependencies: ["PlayFXProtocol"],
             resources: [.copy("Fixtures")]),

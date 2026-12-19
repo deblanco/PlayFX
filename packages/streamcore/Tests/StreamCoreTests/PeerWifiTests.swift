@@ -5,6 +5,54 @@ import Testing
 extension Serial {
     /// PeerWifi's hooks are global, so these run one at a time.
     @Suite struct PeerWifiTests {
+        @Test func tellsTheStatesApart() {
+            #expect(PeerWifi.state(interfaceUp: nil, markerExists: false) == .absent)
+            #expect(PeerWifi.state(interfaceUp: nil, markerExists: true) == .absent)
+            #expect(PeerWifi.state(interfaceUp: true, markerExists: false) == .active)
+            #expect(PeerWifi.state(interfaceUp: false, markerExists: false) == .off)
+            #expect(PeerWifi.state(interfaceUp: false, markerExists: true) == .paused)
+            // macOS switched it back on and the helper hasn't noticed yet: still ours, still paused.
+            #expect(PeerWifi.state(interfaceUp: true, markerExists: true) == .paused)
+        }
+
+        @Test func readsTheRealInterface() {
+            // Whatever this Mac has, reading it works and gives a state.
+            let saved = PeerWifi.interfaceUp
+            defer { PeerWifi.interfaceUp = saved }
+            _ = PeerWifi.interfaceUp()
+            #expect(PeerWifi.State(rawValue: PeerWifi.state.rawValue) != nil)
+        }
+
+        static func object(_ p: UnsafeMutablePointer<CChar>) throws -> [String: Any] {
+            defer { sc_free(p) }
+            return try #require(try JSONSerialization.jsonObject(with: Data(String(cString: p).utf8)) as? [String: Any])
+        }
+
+        #if APPSTORE
+        /// The App Store edition: no pause and no process, only the state.
+        @Test func theStoreEditionNeverPauses() throws {
+            let saved = PeerWifi.interfaceUp
+            defer { PeerWifi.interfaceUp = saved }
+            for up in [true, false, nil] as [Bool?] {
+                PeerWifi.interfaceUp = { up }
+                let state: PeerWifi.State = up.map { $0 ? .active : .off } ?? .absent
+                #expect(PeerWifi.pause() == .failed("Steady Wi-Fi isn't available in the App Store edition"))
+                #expect(PeerWifi.state == state)
+                #expect(PeerWifi.resume() == state)
+            }
+        }
+
+        @Test func theStoreBridgeSaysWhy() throws {
+            let saved = PeerWifi.interfaceUp
+            defer { PeerWifi.interfaceUp = saved }
+            PeerWifi.interfaceUp = { true }
+            #expect(try Self.object(sc_peer_wifi_status())["state"] as? String == "active")
+            let paused = try Self.object(sc_peer_wifi_set_paused(true))
+            #expect(paused as NSDictionary == ["error": "Steady Wi-Fi isn't available in the App Store edition"] as NSDictionary)
+            let resumed = try Self.object(sc_peer_wifi_set_paused(false))
+            #expect(resumed as NSDictionary == ["state": "active", "outcome": "done"] as NSDictionary)
+        }
+        #else
         /// Fakes the interface and the AppleScript runner, with a marker in a temporary folder.
         final class Fixture {
             var up: Bool? = true
@@ -33,24 +81,6 @@ extension Serial {
             }
 
             var markerExists: Bool { FileManager.default.fileExists(atPath: marker) }
-        }
-
-        @Test func tellsTheStatesApart() {
-            #expect(PeerWifi.state(interfaceUp: nil, markerExists: false) == .absent)
-            #expect(PeerWifi.state(interfaceUp: nil, markerExists: true) == .absent)
-            #expect(PeerWifi.state(interfaceUp: true, markerExists: false) == .active)
-            #expect(PeerWifi.state(interfaceUp: false, markerExists: false) == .off)
-            #expect(PeerWifi.state(interfaceUp: false, markerExists: true) == .paused)
-            // macOS switched it back on and the helper hasn't noticed yet: still ours, still paused.
-            #expect(PeerWifi.state(interfaceUp: true, markerExists: true) == .paused)
-        }
-
-        @Test func readsTheRealInterface() {
-            // Whatever this Mac has, reading it works and gives a state.
-            let saved = PeerWifi.interfaceUp
-            defer { PeerWifi.interfaceUp = saved }
-            _ = PeerWifi.interfaceUp()
-            #expect(PeerWifi.State(rawValue: PeerWifi.state.rawValue) != nil)
         }
 
         @Test func asksOnceAndStartsTheHelperAsRoot() {
@@ -240,10 +270,7 @@ extension Serial {
 
         @Test func bridgeReportsAndToggles() throws {
             let fixture = Fixture()
-            func object(_ p: UnsafeMutablePointer<CChar>) throws -> [String: Any] {
-                defer { sc_free(p) }
-                return try #require(try JSONSerialization.jsonObject(with: Data(String(cString: p).utf8)) as? [String: Any])
-            }
+            let object = Self.object
             #expect(try object(sc_peer_wifi_status())["state"] as? String == "active")
             let paused = try object(sc_peer_wifi_set_paused(true))
             #expect(paused["state"] as? String == "paused" && paused["outcome"] as? String == "done")
@@ -254,5 +281,6 @@ extension Serial {
             fixture.reply = (1, "boom")
             #expect(try object(sc_peer_wifi_set_paused(true))["error"] as? String == "Couldn't pause AirDrop and Handoff: boom")
         }
+        #endif
     }
 }

@@ -12,6 +12,7 @@ import type {
   PairedConsole,
   PsnAccountEvent,
   DevCommand,
+  Edition,
   PeerWifiState,
   Profile,
   PsnConsole,
@@ -90,6 +91,8 @@ export const fakeCore = (overrides: Partial<CoreService> = {}) => {
     psnSignedIn: false,
     psnConsoles: [] as readonly PsnConsole[],
     peerWifi: "active" as PeerWifiState,
+    /** The edition app_info names. */
+    edition: "github" as Edition,
     /** Crashes and queued errors waiting to be reported. */
     pending: { crashes: [], errors: 0 } as ReportsPending,
   }
@@ -168,7 +171,13 @@ export const fakeCore = (overrides: Partial<CoreService> = {}) => {
     openLocalNetworkSettings: Effect.sync(() => {
       counts.openLocalNetworkSettings++
     }),
-    appInfo: Effect.sync(() => ({ appVersion: "0.1.0", commit: "abc1234", os: "macOS 27.2" })),
+    appInfo: Effect.sync(() => ({
+      appVersion: "0.1.0",
+      commit: state.edition === "appStore" ? "abc1234, App Store" : "abc1234",
+      os: "macOS 27.2",
+      edition: state.edition,
+    })),
+    setPlaying: vi.fn<CoreService["setPlaying"]>(() => Effect.void),
     diagnostics: Effect.sync(() => ({
       appVersion: "0.1.0",
       commit: "abc1234",
@@ -244,7 +253,7 @@ export const fakeUpdater = (overrides: Partial<UpdaterService> = {}) => {
     check: { status: "upToDate", currentVersion: "0.1.0" } as UpdateCheck,
     checkError: undefined as string | undefined,
   }
-  const calls = { checks: [] as boolean[], installs: 0, restarts: 0, opened: [] as string[], playing: [] as boolean[] }
+  const calls = { checks: [] as boolean[], installs: 0, restarts: 0, opened: [] as string[] }
   const service: UpdaterService = {
     check: (automatic) =>
       Effect.suspend(() => {
@@ -262,10 +271,6 @@ export const fakeUpdater = (overrides: Partial<UpdaterService> = {}) => {
     openReleasePage: (version) =>
       Effect.sync(() => {
         calls.opened.push(version)
-      }),
-    setPlaying: (playing) =>
-      Effect.sync(() => {
-        calls.playing.push(playing)
       }),
     ...overrides,
   }

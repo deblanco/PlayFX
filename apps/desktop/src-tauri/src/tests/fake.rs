@@ -24,6 +24,10 @@ pub struct FakeCore {
     pub stats: String,
     /// Replies to session_stats before `stats`, one each (a stream that starts or ends meanwhile).
     pub stats_first: Mutex<std::collections::VecDeque<String>>,
+    /// What `is_app_store_build` answers (StreamCore built for the App Store edition).
+    pub app_store_build: bool,
+    /// What `start_crash_diagnostics` answers.
+    pub crash_diagnostics_ok: bool,
     pub calls: Mutex<Vec<String>>,
     pub secrets: Mutex<std::collections::HashMap<String, String>>,
 }
@@ -112,6 +116,13 @@ impl NativeCore for FakeCore {
     fn psn_pair_cancel(&self) {
         self.log("psn_pair_cancel".into());
     }
+    fn is_app_store_build(&self) -> bool {
+        self.app_store_build
+    }
+    fn start_crash_diagnostics(&self, dir: &str) -> bool {
+        self.log(format!("start_crash_diagnostics {dir}"));
+        self.crash_diagnostics_ok
+    }
     fn session_start(&self, request: &str) -> String {
         self.log(format!("session_start {request}"));
         self.reply.clone()
@@ -194,6 +205,7 @@ impl NativeCore for FakeCore {
 }
 
 /// A scripted updater that records every call.
+#[cfg(feature = "github")]
 #[derive(Default)]
 pub struct FakeUpdates {
     /// What check finds (None: up to date).
@@ -206,6 +218,7 @@ pub struct FakeUpdates {
     pub calls: Mutex<Vec<String>>,
 }
 
+#[cfg(feature = "github")]
 impl FakeUpdates {
     pub fn available(version: &str) -> Self {
         Self {
@@ -227,6 +240,7 @@ impl FakeUpdates {
     }
 }
 
+#[cfg(feature = "github")]
 impl crate::updates::Updates for FakeUpdates {
     fn check(&self, endpoint: Option<tauri::Url>) -> Result<Option<crate::updates::Available>, String> {
         self.log(format!("check {}", endpoint.map_or("default".into(), |url| url.to_string())));

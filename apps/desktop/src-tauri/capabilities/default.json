@@ -49,7 +49,7 @@
     "allow-update-check",
     "allow-update-install",
     "allow-update-restart",
-    "allow-update-set-playing",
+    "allow-set-playing",
     "allow-open-release-page",
     "allow-reports-configure",
     "allow-reports-pending",

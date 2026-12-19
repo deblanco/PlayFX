@@ -6,6 +6,8 @@
   "scripts": {
     "desktop": "bun run --cwd apps/desktop tauri dev",
     "desktop:build": "bun run --cwd apps/desktop tauri build",
+    "desktop:appstore": "bun run --cwd apps/desktop tauri dev --features appstore --config src-tauri/tauri.appstore.conf.json -- --no-default-features",
+    "desktop:appstore:build": "CARGO_TARGET_DIR=\"$PWD/apps/desktop/src-tauri/target/appstore\" bun run --cwd apps/desktop tauri build --bundles app --features appstore --config src-tauri/tauri.appstore.conf.json -- --no-default-features",
     "streamcore:build": "bun run --cwd packages/streamcore build"
   }
 }

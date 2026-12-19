@@ -127,21 +127,6 @@ describe("the update banner", () => {
     expect(updater.calls.installs).toBe(0)
   })
 
-  it("tells the native side while the app is playing, from Play until it's back home", async () => {
-    const updater = finding()
-    const ended = step()
-    const core = fakeCore({
-      startStream: () => Effect.andThen(Deferred.await(ended), Effect.fail(new CoreError({ command: "start_stream", message: "busy" }))),
-    })
-    await launch(updater, { accountId, paired: [pairedPs5] }, core)
-    expect(updater.calls.playing).toEqual([false])
-    const consoles = within(await screen.findByRole("region", { name: "Consoles" }))
-    await userEvent.click(await consoles.findByRole("button", { name: "Play" }))
-    await waitFor(() => { expect(updater.calls.playing).toEqual([false, true]) })
-    go(ended)
-    await waitFor(() => { expect(updater.calls.playing).toEqual([false, true, false]) })
-  })
-
   it("Play pressed during the download: installs, but restarts only once the stream is over", async () => {
     const [done, ended] = [step(), step()]
     const updater = finding("0.2.5", { install: () => Effect.asVoid(Deferred.await(done)) })

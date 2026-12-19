@@ -111,6 +111,10 @@ export class Core extends Context.Service<
     readonly diagnostics: Effect.Effect<Diagnostics, CoreError>
     /** The app's version, build commit and macOS version. */
     readonly appInfo: Effect.Effect<AppInfo, CoreError>
+    /** Whether the app is playing, from Play until it's back home: reports send nothing in the background
+     * meanwhile, and the GitHub edition's updates neither install nor restart, even while StreamCore is between
+     * sessions. */
+    readonly setPlaying: (playing: boolean) => Effect.Effect<void, CoreError>
     /** Toggles native fullscreen; succeeds with the new state. */
     readonly toggleFullscreen: Effect.Effect<boolean, CoreError>
     /** Whether the window is fullscreen now (the green button and ⌃⌘F change it too). */
@@ -244,6 +248,7 @@ export const CoreLive = Layer.effect(
       openLocalNetworkSettings: Effect.asVoid(call(unit, "open_local_network_settings")),
       diagnostics: call(Diagnostics, "diagnostics"),
       appInfo: call(AppInfo, "app_info"),
+      setPlaying: (playing) => Effect.asVoid(call(unit, "set_playing", { playing })),
       rendererStatus: call(RendererStatus, "renderer_status"),
       reportsConfigure: (settings) => Effect.asVoid(call(unit, "reports_configure", { settings })),
       reportsPending: call(ReportsPending, "reports_pending"),

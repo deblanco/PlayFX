@@ -173,12 +173,12 @@ fn nothing_installs_or_restarts_while_the_ui_plays_even_between_sessions() {
     // is playing.
     let updates = FakeUpdates::available("0.9.0").leak();
     let app = app_with(updates, IDLE);
-    update_set_playing(app.handle().clone(), true);
+    crate::set_playing(app.handle().clone(), true);
     assert_eq!(run(update_install(app.handle().clone())), Err(FINISH_PLAYING.into()));
     assert_eq!(update_restart(app.handle().clone()), Err(FINISH_PLAYING.into()));
     assert!(updates.calls().is_empty());
     // Back home: it goes ahead.
-    update_set_playing(app.handle().clone(), false);
+    crate::set_playing(app.handle().clone(), false);
     assert_eq!(update_restart(app.handle().clone()), Ok(()));
     assert_eq!(updates.calls(), ["restart"]);
 }
@@ -188,7 +188,7 @@ fn play_pressed_during_the_download_stops_the_install() {
     let updates = FakeUpdates::available("0.9.0").leak();
     let app = app_with(updates, IDLE);
     let handle = app.handle().clone();
-    *updates.during_download.lock().expect("hook") = Some(Box::new(move || update_set_playing(handle, true)));
+    *updates.during_download.lock().expect("hook") = Some(Box::new(move || crate::set_playing(handle, true)));
     assert_eq!(run(update_install(app.handle().clone())), Err(FINISH_PLAYING.into()));
     assert_eq!(updates.calls(), ["download"]);
 }

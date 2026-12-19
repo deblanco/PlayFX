@@ -252,7 +252,7 @@ fn diagnostics_and_detailed_logs() {
     assert_eq!(core.calls(), ["set_detailed_logs true"]);
     let report = diagnostics(app.handle().clone()).expect("diagnostics");
     assert!(report["os"].as_str().is_some_and(|os| os.starts_with("macOS")));
-    assert_eq!(report["commit"], json!(COMMIT));
+    assert_eq!(report["commit"], json!(EDITION.commit_label(COMMIT)));
     assert!(report["logFolder"].as_str().is_some_and(|dir| !dir.is_empty()));
     assert!(report["recentLog"].is_string());
 }
@@ -262,12 +262,82 @@ fn app_info_names_the_version_the_build_and_macos() {
     let app = mock(FakeCore::default().leak());
     let info = app_info(app.handle().clone());
     assert_eq!(info["appVersion"], json!(app.package_info().version.to_string()));
-    assert_eq!(info["commit"], json!(COMMIT));
-    assert!(info["os"].as_str().is_some_and(|os| os.starts_with("macOS")));
+    assert_eq!(info["commit"], json!(EDITION.commit_label(COMMIT)));
+    assert_eq!(info["edition"], json!(if cfg!(feature = "appstore") { "appStore" } else { "github" }));
+    assert_eq!(info["os"], json!(macos_version()));
     // A commit hash, or "unknown" outside a git checkout; "+changes" for a tree that differs from it.
     let hash = COMMIT.trim_end_matches("+changes");
     assert!(hash == "unknown" || (hash.len() >= 7 && hash.chars().all(|c| c.is_ascii_hexdigit())), "{COMMIT}");
     assert_eq!(build_line("0.1.0", "e038cd8", "macOS 27.2"), "PlayFX 0.1.0 (e038cd8) on macOS 27.2");
+    assert_eq!(
+        build_line("0.1.0", &edition::Edition::AppStore.commit_label("e038cd8"), "macOS 27.2"),
+        "PlayFX 0.1.0 (e038cd8, App Store) on macOS 27.2"
+    );
+}
+
+/// The macOS version comes from the kern.osproductversion sysctl, as `sw_vers -productVersion` prints it.
+#[test]
+fn the_macos_version_is_read_without_starting_a_process() {
+    assert_eq!(os_version_line("27.2"), "macOS 27.2");
+    assert_eq!(os_version_line(" 14.7.1\n"), "macOS 14.7.1");
+    assert_eq!(os_version_line(""), "macOS");
+    let version = macos_version();
+    let number = version.strip_prefix("macOS ").expect("a version");
+    assert!(!number.is_empty() && number.chars().all(|c| c.is_ascii_digit() || c == '.'), "{version}");
+    let sw_vers = std::process::Command::new("sw_vers").arg("-productVersion").output().expect("sw_vers");
+    assert_eq!(number, String::from_utf8_lossy(&sw_vers.stdout).trim());
+    assert_eq!(sysctl_text(c"playfx.no.such.sysctl"), "");
+}
+
+/// The two editions, through their values (each build is one of them; both are tested in every build).
+#[test]
+fn the_editions_name_themselves_label_the_commit_and_point_at_their_help() {
+    use edition::Edition::{AppStore, GitHub};
+    assert_eq!((GitHub.name(), AppStore.name()), ("github", "appStore"));
+    assert_eq!(GitHub.commit_label("e038cd8+changes"), "e038cd8+changes");
+    assert_eq!(AppStore.commit_label("e038cd8"), "e038cd8, App Store");
+    assert_eq!(GitHub.help_url(), "https://github.com/deblanco/PlayFX/blob/main/docs/HELP.md");
+    assert_eq!(AppStore.help_url(), "https://deblanco.github.io/PlayFX/support/");
+    assert!(AppStore.is_app_store() && !GitHub.is_app_store());
+    assert_eq!(EDITION, if cfg!(feature = "appstore") { AppStore } else { GitHub });
+    // Every label fits the reports Worker's 64-character limit on `commit`.
+    assert!(AppStore.commit_label("unknown+changes").len() <= 64);
+}
+
+/// The UI says when it's playing; reports (and the GitHub edition's updates) read it.
+#[test]
+fn set_playing_is_kept_for_the_app() {
+    let app = mock(FakeCore::default().leak());
+    assert!(!is_playing(app.handle()));
+    assert_eq!(invoke(&app, "set_playing", json!({"playing": true})), Ok(Value::Null));
+    assert!(is_playing(app.handle()));
+    set_playing(app.handle().clone(), false);
+    assert!(!is_playing(app.handle()));
+    // Before the commands are set up, nothing plays.
+    let bare = mock_builder().build(mock_context(noop_assets())).expect("mock app");
+    assert!(!is_playing(bare.handle()));
+}
+
+#[test]
+fn only_localhost_may_use_http() {
+    for url in ["http://127.0.0.1:9/x", "http://localhost/x", "http://[::1]:8/x"] {
+        assert!(is_loopback(&url.parse().expect("url")), "{url}");
+    }
+    for url in ["http://10.0.0.1/x", "http://example.com/x", "file:///tmp/x"] {
+        assert!(!is_loopback(&url.parse().expect("url")), "{url}");
+    }
+}
+
+/// StreamCore must be built for this edition; a mismatch is logged as an error, and nothing else changes.
+#[test]
+fn a_streamcore_of_the_other_edition_is_reported() {
+    for app_store_build in [false, true] {
+        let core = FakeCore { app_store_build, crash_diagnostics_ok: true, ..Default::default() }.leak();
+        let app = mock(core);
+        check_edition(app.handle());
+        // No reports set up (in the GitHub edition, macOS's .ips files are read instead): nothing is started.
+        assert!(core.calls().is_empty(), "{:?}", core.calls());
+    }
 }
 
 #[test]
@@ -377,8 +447,11 @@ fn ipc_rejects_missing_arguments() {
         "register_console", "wakeup", "start_stream", "set_login_pin", "set_render_params", "set_controller",
         "set_pointer_touch", "keyboard_set_text", "keyboard_done", "set_microphone", "secret_get", "secret_set",
         "secret_remove", "set_audio_output", "set_detailed_logs", "pair_psn", "set_touchpad_touches",
-        "update_check", "open_release_page", "update_set_playing", "reports_configure", "report_preview", "report_send",
-        "report_dismiss",
+        "set_playing", "reports_configure", "report_preview", "report_send", "report_dismiss",
+        #[cfg(feature = "github")]
+        "update_check",
+        #[cfg(feature = "github")]
+        "open_release_page",
     ] {
         let err = invoke(&app, cmd, json!({})).expect_err(cmd);
         assert!(err.as_str().is_some_and(|e| e.contains("missing required key")), "{cmd}: {err}");
@@ -434,12 +507,12 @@ fn ipc_reaches_every_command_with_the_uis_arguments() {
     ok("pair_psn", json!({"request": {"duid": "aa", "accountId": "AAAAAAAAAAA="}}));
     ok("cancel_psn_pair", json!({}));
     ok("diagnostics", json!({}));
-    assert_eq!(ok("app_info", json!({}))["commit"], json!(COMMIT));
+    assert_eq!(ok("app_info", json!({}))["commit"], json!(EDITION.commit_label(COMMIT)));
     ok("open_help", json!({}));
     ok("open_community", json!({}));
     ok("open_local_network_settings", json!({}));
     let opened = super::OPENED.lock().expect("opened").clone();
-    assert!(opened.contains(&"https://github.com/deblanco/PlayFX/blob/main/docs/HELP.md".to_string()), "{opened:?}");
+    assert!(opened.contains(&EDITION.help_url().to_string()), "{opened:?}");
     assert!(opened.contains(&"https://discord.gg/yuSgts6Exx".to_string()), "{opened:?}");
     assert!(
         opened.contains(&"x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork".to_string()),
@@ -447,17 +520,22 @@ fn ipc_reaches_every_command_with_the_uis_arguments() {
     );
     ok("toggle_fullscreen", json!({}));
     assert_eq!(ok("fullscreen_state", json!({})), json!(false));
-    // The updates, with a fake updater and no stream running.
-    let updates = super::fake::FakeUpdates::available("0.9.0").leak();
-    app.manage(crate::updates::UpdatesHandle::new(updates, Ok(None)));
-    assert_eq!(ok("update_check", json!({"automatic": false}))["status"], json!("available"));
-    ok("update_install", json!({}));
-    ok("update_restart", json!({}));
-    ok("update_set_playing", json!({"playing": true}));
-    assert_eq!(invoke(&app, "update_restart", json!({})), Err(json!(crate::updates::FINISH_PLAYING)));
-    ok("update_set_playing", json!({"playing": false}));
-    ok("open_release_page", json!({"version": "0.9.0"}));
-    assert!(super::OPENED.lock().expect("opened").contains(&"https://github.com/deblanco/PlayFX/releases/tag/v0.9.0".to_string()));
+    ok("set_playing", json!({"playing": true}));
+    ok("set_playing", json!({"playing": false}));
+    // The updates, with a fake updater and no stream running (the GitHub edition's only).
+    #[cfg(feature = "github")]
+    {
+        let updates = super::fake::FakeUpdates::available("0.9.0").leak();
+        app.manage(crate::updates::UpdatesHandle::new(updates, Ok(None)));
+        assert_eq!(ok("update_check", json!({"automatic": false}))["status"], json!("available"));
+        ok("update_install", json!({}));
+        ok("update_restart", json!({}));
+        ok("set_playing", json!({"playing": true}));
+        assert_eq!(invoke(&app, "update_restart", json!({})), Err(json!(crate::updates::FINISH_PLAYING)));
+        ok("set_playing", json!({"playing": false}));
+        ok("open_release_page", json!({"version": "0.9.0"}));
+        assert!(super::OPENED.lock().expect("opened").contains(&"https://github.com/deblanco/PlayFX/releases/tag/v0.9.0".to_string()));
+    }
     // The reports, on test folders with a fake sender (more in tests/reports.rs).
     let _folders = super::reports::managed(&app);
     ok("reports_configure", json!({"settings": {"auto": false, "redact": ["Living Room"]}}));
@@ -474,4 +552,37 @@ fn native_log_entries_reach_the_rust_log() {
     let (area, message) = (std::ffi::CString::new("input").unwrap(), std::ffi::CString::new("pad attached").unwrap());
     on_native_log(2, area.as_ptr(), message.as_ptr()); // no logger in tests: must not panic
     let _plugin = log_plugin::<MockRuntime>();
+}
+
+/// The App Store edition: no update commands at all, and StreamCore's crash diagnostics write into the reports'
+/// MetricKit inbox.
+#[cfg(feature = "appstore")]
+#[test]
+fn the_app_store_edition_has_no_updates_and_takes_crashes_from_metrickit() {
+    let app = mock_with_acl(FakeCore::default().leak());
+    for cmd in ["update_check", "update_install", "update_restart", "update_set_playing", "open_release_page"] {
+        let err = invoke(&app, cmd, json!({"automatic": false, "version": "0.9.0", "playing": true})).expect_err(cmd);
+        assert!(err.as_str().is_some_and(|e| e.contains("not found") || e.contains("not allowed")), "{cmd}: {err}");
+    }
+    // Reports set up first, on a MetricKit inbox: StreamCore is told where it is.
+    let core = FakeCore { app_store_build: true, crash_diagnostics_ok: true, ..Default::default() }.leak();
+    let app = mock(core);
+    let _folders = super::reports::managed_inbox(&app);
+    check_edition(app.handle());
+    let inbox = app.state::<reports::ReportsHandle>().0.paths.crashes.display().to_string();
+    assert!(inbox.ends_with("crashes"), "{inbox}");
+    assert_eq!(core.calls(), [format!("start_crash_diagnostics {inbox}")]);
+    // It couldn't start: said, nothing else.
+    let failing = FakeCore { app_store_build: true, ..Default::default() }.leak();
+    let app = mock(failing);
+    let _folders = super::reports::managed_inbox(&app);
+    check_edition(app.handle());
+    assert_eq!(failing.calls().len(), 1);
+    // Reports on .ips files, or not set up: nothing to start.
+    let ips = FakeCore { app_store_build: true, ..Default::default() }.leak();
+    let app = mock(ips);
+    let _folders = super::reports::managed(&app);
+    check_edition(app.handle());
+    check_edition(mock(ips).handle());
+    assert!(ips.calls().is_empty(), "{:?}", ips.calls());
 }

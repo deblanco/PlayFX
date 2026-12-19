@@ -3,6 +3,10 @@ import PackageDescription
 
 let cltFrameworks = "/Library/Developer/CommandLineTools/Library/Developer/Frameworks"
 
+// The Mac App Store edition: the desktop app's build.rs sets PLAYFX_APPSTORE=1 for its `appstore` Cargo feature (and
+// removes it otherwise), and StreamCore then compiles with APPSTORE (no Steady Wi-Fi helper, its own Keychain names).
+let appStore = Context.environment["PLAYFX_APPSTORE"] == "1"
+
 let package = Package(
     name: "StreamCore",
     platforms: [.macOS(.v13), .iOS(.v16)],
@@ -36,7 +40,8 @@ let package = Package(
         .target(name: "COpus", dependencies: ["CLibopus"]),
         .target(
             name: "StreamCore",
-            dependencies: ["CObjCCatch", "COpus", .product(name: "PlayFXProtocol", package: "playfxprotocol")]),
+            dependencies: ["CObjCCatch", "COpus", .product(name: "PlayFXProtocol", package: "playfxprotocol")],
+            swiftSettings: appStore ? [.define("APPSTORE")] : []),
         .executableTarget(name: "psrp", dependencies: ["StreamCore"]),
         // swift-testing ships with the Command Line Tools as a framework outside the default search
         // paths, and its Foundation cross-import overlay has no module there, so overlays are off.
@@ -47,7 +52,8 @@ let package = Package(
                 .product(name: "PlayFXProtocol", package: "playfxprotocol"),
                 .product(name: "PlayFXProtocolTestSupport", package: "playfxprotocol"),
             ],
-            swiftSettings: [.unsafeFlags(["-F", cltFrameworks, "-Xfrontend", "-disable-cross-import-overlays"])],
+            swiftSettings: [.unsafeFlags(["-F", cltFrameworks, "-Xfrontend", "-disable-cross-import-overlays"])]
+                + (appStore ? [.define("APPSTORE")] : []),
             linkerSettings: [.unsafeFlags(["-F", cltFrameworks, "-Xlinker", "-rpath", "-Xlinker", cltFrameworks])]),
     ]
 )

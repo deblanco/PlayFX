@@ -53,7 +53,19 @@ See [PLAN.md](PLAN.md) for what's verified on hardware and what's next.
 
 ## Install
 
-Download the latest `PlayFX_<version>_aarch64.dmg` from [Releases](https://github.com/deblanco/PlayFX/releases),
+PlayFX comes in two editions with the same streaming, picture, sound and controllers:
+
+- **Free, from GitHub:** the DMG below. It updates itself from GitHub Releases (see [Updating](#updating)) and has
+  Steady Wi-Fi.
+- **Paid, from the Mac App Store:** sandboxed, updated by the App Store, and without Steady Wi-Fi (an App Store
+  app can't pause AirDrop and Handoff; [Help](docs/HELP.md#what-is-steady-wi-fi-and-why-does-it-ask-for-my-password)
+  says how to turn them off by hand). Not out yet: its link goes here when it's live.
+
+The two are separate apps to macOS, each with its own settings, pairing and sign-in. Both are called PlayFX, so
+keep one of them in Applications. How the App Store edition is built and released:
+[docs/APP_STORE.md](docs/APP_STORE.md).
+
+**The GitHub edition:** download the latest `PlayFX_<version>_aarch64.dmg` from [Releases](https://github.com/deblanco/PlayFX/releases),
 open it and drag PlayFX to Applications. It's signed and notarized, so it opens without warnings. It needs a Mac
 with Apple silicon on macOS 13 or later (frame interpolation and ML upscaling need macOS 26).
 
@@ -76,7 +88,7 @@ Setup step by step, answers to common problems, the keyboard controls and where 
 
 ## Updating
 
-From 0.2.4 on, PlayFX updates itself from [GitHub Releases](https://github.com/deblanco/PlayFX/releases). It
+The App Store edition is updated by the App Store. From 0.2.4 on, the GitHub edition updates itself from [GitHub Releases](https://github.com/deblanco/PlayFX/releases). It
 checks for a new version 5 seconds after it opens and every 6 hours while it's open; **Settings › Diagnostics ›
 Check for updates** checks at any time. A new version shows on the home screen, never over a stream:
 
@@ -298,7 +310,14 @@ cd PlayFX
 bun install
 bun run desktop                               # run the app (dev)
 bun run desktop:build                         # build the .app
+bun run desktop:appstore                      # run the App Store edition's code (dev, not sandboxed)
+bun run desktop:appstore:build                # build the App Store edition's .app (unsigned)
 ```
+
+The App Store edition is the same code built with the `appstore` Cargo feature (no updater, no Steady Wi-Fi,
+crash reports from MetricKit); [docs/APP_STORE.md](docs/APP_STORE.md) covers the build switch, the sandbox, and
+`scripts/release-appstore.sh`, which builds, checks and uploads it (`--dev --run` tries it sandboxed on this Mac
+without any store certificate).
 
 ## Checks
 
@@ -308,6 +327,9 @@ Every package keeps line, branch and function coverage at or above 80%.
 bun run --cwd apps/desktop check                       # tsc, ESLint, vitest + coverage
 packages/streamcore/scripts/coverage.sh                # Swift tests + coverage
 bun run --cwd apps/desktop coverage:rust               # Rust (cargo llvm-cov)
+bun run --cwd apps/desktop coverage:rust:appstore      # Rust, App Store edition
+scripts/test-release.sh                                # the GitHub release script's checks
+scripts/test-release-appstore.sh                       # the App Store release script's checks
 ```
 
 ## Debugging without the app

@@ -231,11 +231,18 @@ export interface PointerTouch {
 
 export const idleController: ControllerState = { buttons: 0, l2: 0, r2: 0, leftX: 0, leftY: 0, rightX: 0, rightY: 0 }
 
-/** The app's version, the commit it was built from ("e038cd8", "+changes" if the tree differed) and macOS. */
+/** Which PlayFX this is: the free GitHub edition (it updates itself, and has Steady Wi-Fi) or the Mac App Store one
+ * (sandboxed, updated by the App Store). */
+export const Edition = Schema.Literals(["github", "appStore"])
+export type Edition = typeof Edition.Type
+
+/** The app's version, the commit it was built from ("e038cd8", "+changes" if the tree differed; ", App Store" after
+ * it in that edition), macOS and the edition. */
 export const AppInfo = Schema.Struct({
   appVersion: Schema.String,
   commit: Schema.String,
   os: Schema.String,
+  edition: Edition,
 })
 export type AppInfo = typeof AppInfo.Type
 

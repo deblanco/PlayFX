@@ -12,6 +12,7 @@ import {
 } from "@/core/schema"
 import * as actions from "./actions"
 import { patchSettings, useDevControl } from "./devControl"
+import { EditionProvider } from "./edition"
 import {
   afterQuit,
   afterStall,
@@ -69,11 +70,13 @@ interface Session {
 }
 
 export const App = () => (
-  <PeerWifiProvider>
-    <ProfilesProvider>
-      <Screens />
-    </ProfilesProvider>
-  </PeerWifiProvider>
+  <EditionProvider>
+    <PeerWifiProvider>
+      <ProfilesProvider>
+        <Screens />
+      </ProfilesProvider>
+    </PeerWifiProvider>
+  </EditionProvider>
 )
 
 const Screens = () => {
@@ -162,7 +165,8 @@ const Screens = () => {
       remoteStage: psnDuid === undefined ? undefined : "linking",
     }
     setSession(starting)
-    // AirDrop and Handoff on: a toast suggests Steady Wi-Fi (macOS asks for the password only on "Turn on").
+    // AirDrop and Handoff on: a toast suggests Steady Wi-Fi (macOS asks for the password only on "Turn on"). Never
+    // in the App Store edition, which has no Steady Wi-Fi.
     wifi.suggestBeforeStream()
     run(actions.play(console, settings, psnDuid), {
       // A quit that arrived while starting already cleared (or replaced) the session.
@@ -333,12 +337,19 @@ const Screens = () => {
     }
   })
 
+  // The native side knows the app is playing from Play until it's back home, including while StreamCore is between
+  // sessions (starting, reconnecting): reports send nothing in the background then, and updates wait.
+  const playing = session !== null
+  useEffect(() => {
+    runtime.runFork(Effect.ignore(Effect.tapError(actions.setPlaying(playing), (error) => Effect.logWarning(error.message))))
+  }, [runtime, playing])
+
   const clearLoginPin = useCallback(() => {
     setSession((s) => s && { ...s, loginPin: Option.none() })
   }, [])
 
   return (
-    <UpdatesProvider streaming={session !== null}>
+    <UpdatesProvider streaming={playing}>
       {session?.started === true ? (
         <StreamView
           title={session.title}
@@ -373,7 +384,7 @@ const Screens = () => {
       ) : (
         <Home settings={settings} capabilities={capabilities} onSettingsChange={changeSettings} onPlay={play} />
       )}
-      <CrashReportPrompt ready={reportsReady} auto={settings.autoReports} streaming={session !== null} />
+      <CrashReportPrompt ready={reportsReady} auto={settings.autoReports} streaming={playing} />
       <Toaster position="bottom-center" />
     </UpdatesProvider>
   )

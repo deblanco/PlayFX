@@ -48,7 +48,7 @@ fn main() {
         "update_check",
         "update_install",
         "update_restart",
-        "update_set_playing",
+        "set_playing",
         "open_release_page",
         "reports_configure",
         "reports_pending",
@@ -90,6 +90,16 @@ fn link_streamcore() {
         // SAFETY: nothing else in the build script runs yet, so nothing reads the environment meanwhile.
         unsafe { std::env::set_var("DEBUG", "false") };
     }
+    // The edition reaches Swift through the environment (swift-rs passes no compiler flags): Package.swift defines
+    // APPSTORE when PLAYFX_APPSTORE=1. Cargo builds each feature set in its own OUT_DIR, so the editions' Swift builds
+    // never share a folder.
+    println!("cargo:rerun-if-env-changed=PLAYFX_APPSTORE");
+    // SAFETY: as above, nothing else in the build script reads the environment meanwhile.
+    if std::env::var_os("CARGO_FEATURE_APPSTORE").is_some() {
+        unsafe { std::env::set_var("PLAYFX_APPSTORE", "1") };
+    } else {
+        unsafe { std::env::remove_var("PLAYFX_APPSTORE") };
+    }
     swift_rs::SwiftLinker::new("13.0").with_package("StreamCore", &pkg).link();
 
     // A static Swift library doesn't carry its link settings; repeat Package.swift's here. libopus is compiled into
@@ -98,7 +108,7 @@ fn link_streamcore() {
     println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
     for fw in [
         "Security", "Metal", "MetalKit", "MetalFX", "QuartzCore", "VideoToolbox", "CoreMedia", "CoreVideo",
-        "AVFoundation", "GameController", "CoreImage", "IOKit",
+        "AVFoundation", "GameController", "CoreImage", "IOKit", "MetricKit", "SystemConfiguration", "CoreFoundation",
     ] {
         println!("cargo:rustc-link-lib=framework={fw}");
     }

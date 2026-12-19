@@ -1,4 +1,3 @@
-import CMallocCounter
 import Darwin
 import Foundation
 
@@ -33,15 +32,28 @@ public enum TransportBenchError: Error, CustomStringConvertible {
     }
 }
 
+/// Counts the allocations of the threads that registered, between `start` and `stop`: the benchmark's
+/// `allocationsPerPacket`. `pfxp` passes one over libmalloc's hook; the library itself has none, so nothing that
+/// ships links that hook.
+public protocol BenchAllocationCounter {
+    /// Adds the calling thread to the counted ones (does nothing if it's there already). Called on the receive path
+    /// for every packet, so it must not allocate.
+    func registerCurrentThread()
+    /// Zeroes the count and starts counting.
+    func start()
+    /// Stops counting and returns the allocations since `start`.
+    func stop() -> Int
+}
+
 public enum TransportBench {
     /// Runs one transport (`"bsd"` or `"nw"`) against `packets` packets at `rate` packets per second (0 = as fast
-    /// as the sender can go). `countAllocations` installs a libmalloc `malloc_logger` hook for the second half of
-    /// the run to count allocations on the receive path; it writes a process-wide libmalloc global, so it's for the
-    /// `pfxp bench-transport` tool only (off in tests and the library's other users).
+    /// as the sender can go). With an `allocationCounter`, the allocations on the receive path are counted over the
+    /// second half of the run.
     /// Receive depth for both transports: datagrams drained per wake-up (BSD ring) or receives kept outstanding (NW).
     static let receiveDepth = 32
 
-    public static func run(transport name: String, packets: Int, rate: Int, countAllocations: Bool = false) throws -> TransportBenchResult {
+    public static func run(transport name: String, packets: Int, rate: Int,
+                           allocationCounter: (any BenchAllocationCounter)? = nil) throws -> TransportBenchResult {
         guard (1...500_000).contains(packets), rate >= 0 else { throw TransportBenchError.failed("packets 1...500000, rate >= 0") }
         let packetSize = 1400
         let secret = [UInt8](repeating: 0x42, count: 32)
@@ -62,7 +74,10 @@ public enum TransportBench {
         guard recorder.waitConnected(seconds: 5) else { throw TransportBenchError.failed("handshake did not finish") }
         connection.enableCrypto(ecdhSecret: secret, handshakeKey: handshakeKey)
 
-        if countAllocations { recorder.allocationStart = packets / 2 }
+        if let allocationCounter {
+            recorder.allocationCounter = allocationCounter
+            recorder.allocationStart = packets / 2
+        }
         let cpuBefore = cpuSeconds(CLOCK_PROCESS_CPUTIME_ID)
         let start = takionNow()
         console.blast()
@@ -109,8 +124,9 @@ private final class BenchRecorder: TakionDelegate, @unchecked Sendable {
     private var done: UInt64 = 0
     private var lastIndex: UInt16 = 0
     private var blockedUntil: UInt64 = 0
-    /// Packet number at which to start counting allocations.
+    /// Packet number at which to start counting allocations, and what counts them.
     var allocationStart: Int?
+    var allocationCounter: (any BenchAllocationCounter)?
     private var counting = false
     private var countedAtStart = 0
     private var countedPackets = 0
@@ -139,8 +155,8 @@ private final class BenchRecorder: TakionDelegate, @unchecked Sendable {
 
     /// Stops the allocation count (called after the run, from the benchmark's thread).
     func endAllocationWindow() {
-        guard counting, let hook = BenchAllocationHook.shared else { return }
-        finalCount = hook.stop()
+        guard counting, let counter = allocationCounter else { return }
+        finalCount = counter.stop()
         countedPackets = count - countedAtStart
         counting = false
     }
@@ -151,12 +167,11 @@ private final class BenchRecorder: TakionDelegate, @unchecked Sendable {
     }
 
     func takionAV(_ header: TakionAVHeader, payload: UnsafeMutableRawBufferPointer, receivedAt: UInt64) {
-        // The hook is only touched when counting was asked for (it writes libmalloc's global).
-        let hook = allocationStart == nil ? nil : BenchAllocationHook.shared
-        hook?.registerCurrentThread()
+        let counter = allocationCounter
+        counter?.registerCurrentThread()
         if let start = allocationStart, written == start, !counting {
             counting = true
-            hook?.start()
+            counter?.start()
             countedAtStart = written
         }
         let now = takionNow()
@@ -335,20 +350,4 @@ private final class BenchConsole: @unchecked Sendable {
         lock.unlock()
         started.signal()
     }
-}
-
-/// Counts allocation events through libmalloc's `malloc_logger` hook (the same counter as the unit tests), on the
-/// threads that ran the receive path. The hook itself is C (CMallocCounter): it runs inside every malloc on every thread,
-/// where Swift code could reach the Swift runtime and recurse into malloc.
-private final class BenchAllocationHook: Sendable {
-    static let shared: BenchAllocationHook? = pfx_malloc_counter_available() ? BenchAllocationHook() : nil
-
-    private init() { pfx_malloc_counter_reset() }
-
-    /// Adds the calling thread to the counted set (does nothing if already there; never allocates).
-    func registerCurrentThread() { pfx_malloc_counter_register_current_thread() }
-
-    func start() { _ = pfx_malloc_counter_start() }
-
-    func stop() -> Int { pfx_malloc_counter_stop() }
 }

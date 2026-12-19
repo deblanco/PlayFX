@@ -1,3 +1,4 @@
+import { Effect } from "effect"
 import { Gamepad2, Laptop, TriangleAlert } from "lucide-react"
 import { createContext, use, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react"
 import { toast } from "sonner"
@@ -7,11 +8,13 @@ import { Switch } from "@/components/ui/switch"
 import type { PeerWifiState } from "@/core/schema"
 import { cn } from "@/lib/utils"
 import * as actions from "./actions"
+import { useEdition } from "./edition"
 import { useFork, useRun } from "./runtime"
 
 // AirDrop and Handoff share the Mac's one Wi-Fi radio: about once a second they take it off the network's
 // channel for ~90 ms, and the stream stalls with it. "Steady Wi-Fi" pauses them while PlayFX is open.
-// See docs/NETWORK.md.
+// See docs/NETWORK.md. The GitHub edition's only (the App Store edition is sandboxed and can't pause them): in the
+// other, and until the edition is known, nothing is read and nothing here shows.
 
 export interface PeerWifi {
   /** Unknown until the first reading. */
@@ -53,8 +56,9 @@ const WaveIcon = () => (
   </svg>
 )
 
-/** The state of AirDrop and Handoff, kept current while mounted, and the switch to pause them. */
-const usePeerWifi = (): PeerWifi => {
+/** The state of AirDrop and Handoff, kept current while mounted, and the switch to pause them. `enabled`: the
+ * GitHub edition; otherwise the state stays unknown (so nothing shows) and nothing is read. */
+const usePeerWifi = (enabled: boolean): PeerWifi => {
   const run = useRun()
   const [reading, setReading] = useState<PeerWifiState | undefined>(undefined)
   // While a change is in flight, what it started from: readings taken meanwhile (the prompt can stay open
@@ -67,8 +71,10 @@ const usePeerWifi = (): PeerWifi => {
   const declined = useRef(false)
   // The Play toast on screen, closed once the switch moves some other way (it would offer a stale choice).
   const shown = useRef<string | number | undefined>(undefined)
-  useFork(useMemo(() => actions.pollPeerWifi(setReading), []))
-  useEffect(() => { run(actions.loadSteadyWifi, { onSuccess: setRemembered }) }, [run])
+  useFork(useMemo(() => (enabled ? actions.pollPeerWifi(setReading) : Effect.void), [enabled]))
+  useEffect(() => {
+    if (enabled) run(actions.loadSteadyWifi, { onSuccess: setRemembered })
+  }, [run, enabled])
   const setPaused = useCallback(
     (paused: boolean) => {
       setPending({ from: reading })
@@ -119,7 +125,7 @@ const PeerWifiContext = createContext<PeerWifi | null>(null)
 /** One reading and one switch for the whole app: the Home row, the Settings section (on Home and while
  * streaming) and the stream's warning show the same state, and a pause started in one disables the others. */
 export const PeerWifiProvider = ({ children }: { readonly children: ReactNode }) => (
-  <PeerWifiContext value={usePeerWifi()}>{children}</PeerWifiContext>
+  <PeerWifiContext value={usePeerWifi(useEdition() === "github")}>{children}</PeerWifiContext>
 )
 
 export const usePeerWifiContext = (): PeerWifi => {

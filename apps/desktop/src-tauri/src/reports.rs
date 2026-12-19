@@ -1,5 +1,7 @@
 //! Anonymous crash and error reports (docs/HELP.md › Reports). What's queued: error-level log entries from every
-//! source (a `fern` target in `log_plugin`), and PlayFX's crashes, from the .ips files macOS writes. What's sent:
+//! source (a `fern` target in `log_plugin`), and PlayFX's crashes: from the .ips files macOS writes (the GitHub
+//! edition), or from MetricKit's crash diagnostics, which StreamCore writes into an inbox in the app's container
+//! (the App Store edition, sandboxed: the .ips folder is out of its reach). What's sent:
 //! a whitelist of them, scrubbed of anything personal, as one JSON body of at most 512 KiB, to PlayFX's own
 //! reports server. Never without the user's say: each report is shown and sent by hand, or the user turns on
 //! "Send reports automatically". The network sits behind [`Sender`], so everything else is tested with a fake;
@@ -742,6 +744,116 @@ pub fn signature(exception: &Exception, crashed: Option<&Thread>, images: &[Imag
     std::iter::once(head).chain(frames).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ")
 }
 
+/// A Mach exception type's name ("EXC_BAD_ACCESS"), as MetricKit gives its number.
+pub fn exception_name(number: i64) -> String {
+    match number {
+        1 => "EXC_BAD_ACCESS".into(),
+        2 => "EXC_BAD_INSTRUCTION".into(),
+        3 => "EXC_ARITHMETIC".into(),
+        4 => "EXC_EMULATION".into(),
+        5 => "EXC_SOFTWARE".into(),
+        6 => "EXC_BREAKPOINT".into(),
+        10 => "EXC_CRASH".into(),
+        11 => "EXC_RESOURCE".into(),
+        12 => "EXC_GUARD".into(),
+        _ => format!("EXC_{number}"),
+    }
+}
+
+/// A signal's name ("SIGSEGV"), as MetricKit gives its number.
+pub fn signal_name(number: i64) -> String {
+    match number {
+        4 => "SIGILL".into(),
+        5 => "SIGTRAP".into(),
+        6 => "SIGABRT".into(),
+        8 => "SIGFPE".into(),
+        9 => "SIGKILL".into(),
+        10 => "SIGBUS".into(),
+        11 => "SIGSEGV".into(),
+        12 => "SIGSYS".into(),
+        _ => format!("SIG{number}"),
+    }
+}
+
+/// A MetricKit frame's image base and offset in it, from its `address` and `offsetIntoBinaryTextSegment`. Apple
+/// documents the latter as the offset, but some macOS and iOS versions put the image's load address there instead;
+/// of the two numbers, the offset is the smaller (an image is loaded far above its own size), so either way comes out
+/// right. With no address, or one below the value, the value is taken as the offset.
+pub fn frame_base_and_offset(address: u64, value: u64) -> (u64, u64) {
+    let other = address.saturating_sub(value);
+    if value <= address && value > other { (value, other) } else { (other, value) }
+}
+
+/// The crash in a MetricKit inbox file (see StreamCore's CrashDiagnostics): `{"format": 1, "timeStampBegin",
+/// "timeStampEnd", "diagnostic": <MXCrashDiagnostic's JSON>}`, as the same whitelisted fields as an .ips gives.
+/// MetricKit has no symbols, thread names or image sizes: frames name their image and offset, and are symbolicated
+/// with the build's dSYM.
+pub fn parse_metrickit(contents: &str) -> Result<Crash, String> {
+    let file: Value = serde_json::from_str(contents).map_err(|e| format!("unreadable crash diagnostic: {e}"))?;
+    if file.get("format").and_then(Value::as_u64) != Some(1) {
+        return Err("not a crash diagnostic in a format this version reads".into());
+    }
+    let diagnostic = file.get("diagnostic").filter(|d| d.is_object()).ok_or("no diagnostic")?;
+    let meta = diagnostic.get("diagnosticMetaData").cloned().unwrap_or(Value::Null);
+    let stacks = diagnostic
+        .get("callStackTree")
+        .and_then(|tree| tree.get("callStacks"))
+        .and_then(Value::as_array)
+        .ok_or("no call stacks")?;
+    let arch = text(&meta, "platformArchitecture").unwrap_or_else(|| "arm64".into());
+    let mut images: Vec<Image> = Vec::new();
+    let mut threads: Vec<Thread> = Vec::new();
+    for (id, stack) in stacks.iter().enumerate() {
+        let crashed = stack.get("threadAttributed").and_then(Value::as_bool).unwrap_or(false);
+        let keep = if crashed || id == 0 { usize::MAX } else { OTHER_THREAD_FRAMES };
+        let mut frames = Vec::new();
+        // The root frame is the innermost; each one's first sub-frame is its caller.
+        let mut next = stack.get("callStackRootFrames").and_then(Value::as_array).and_then(|roots| roots.first());
+        while let Some(frame) = next.filter(|_| frames.len() < keep) {
+            let (base, offset) = frame_base_and_offset(number(frame, "address").unwrap_or(0), number(frame, "offsetIntoBinaryTextSegment").unwrap_or(0));
+            let image = text(frame, "binaryUUID").map(|uuid| {
+                let uuid = uuid.to_lowercase();
+                let at = images.iter().position(|i| i.uuid == uuid).unwrap_or_else(|| {
+                    let name = text(frame, "binaryName").unwrap_or_default();
+                    // MetricKit gives the Mac's architecture (arm64e); the app's own binary is built for this
+                    // build's (arm64), and its dSYM is symbolicated with that.
+                    let arch = if name == env!("CARGO_PKG_NAME") { arch_name(std::env::consts::ARCH).to_string() } else { arch.clone() };
+                    images.push(Image { name, uuid, base, size: 0, arch });
+                    images.len() - 1
+                });
+                at as u64
+            });
+            frames.push(Frame { image, offset, symbol: None });
+            next = frame.get("subFrames").and_then(Value::as_array).and_then(|subs| subs.first());
+        }
+        threads.push(Thread { id, crashed, name: None, queue: None, frames });
+    }
+    let named = |key: &str, name: fn(i64) -> String| meta.get(key).and_then(Value::as_i64).map(name).unwrap_or_default();
+    let exception = Exception {
+        kind: named("exceptionType", exception_name),
+        signal: named("signal", signal_name),
+        codes: meta
+            .get("exceptionCode")
+            .and_then(|code| code.as_u64().or_else(|| code.as_i64().map(|n| n as u64)))
+            .map(|code| format!("0x{code:016x}"))
+            .unwrap_or_default(),
+        subtype: None,
+    };
+    let asi = meta.get("objectiveCexceptionReason").and_then(|reason| text(reason, "composedMessage")).into_iter().collect();
+    let faulting_thread = threads.iter().position(|t| t.crashed).unwrap_or(0);
+    let signature = signature(&exception, threads.get(faulting_thread), &images);
+    Ok(Crash {
+        signature,
+        at: text(&file, "timeStampEnd").unwrap_or_else(now_iso),
+        exception,
+        termination: text(&meta, "terminationReason"),
+        asi,
+        faulting_thread,
+        threads,
+        images,
+    })
+}
+
 // The report.
 
 /// The app, as a report names it.
@@ -761,15 +873,7 @@ pub fn arch_name(arch: &str) -> &str {
 
 /// The Mac's model identifier ("Mac14,2"), or "" if it can't be read.
 pub fn hw_model() -> String {
-    let name = c"hw.model";
-    let mut buffer = [0u8; 256];
-    let mut size = buffer.len();
-    let read = unsafe { libc::sysctlbyname(name.as_ptr(), buffer.as_mut_ptr().cast(), &mut size, std::ptr::null_mut(), 0) };
-    if read != 0 {
-        return String::new();
-    }
-    let bytes = &buffer[..size.min(buffer.len())];
-    String::from_utf8_lossy(bytes.split(|&b| b == 0).next().unwrap_or_default()).into_owned()
+    crate::sysctl_text(c"hw.model")
 }
 
 /// The names this Mac would give away: the user's account and full name (the passwd entry), its host name (with
@@ -792,10 +896,31 @@ pub fn mac_names() -> Vec<String> {
             names.push(host);
         }
     }
-    if let Ok(out) = std::process::Command::new("scutil").args(["--get", "ComputerName"]).output() {
-        names.push(String::from_utf8_lossy(&out.stdout).trim().to_string());
+    if let Some(name) = computer_name() {
+        names.push(name);
     }
     names
+}
+
+unsafe extern "C" {
+    fn SCDynamicStoreCopyComputerName(store: *const std::ffi::c_void, encoding: *mut u32) -> *const std::ffi::c_void;
+    fn CFStringGetCString(string: *const std::ffi::c_void, buffer: *mut std::ffi::c_char, size: isize, encoding: u32) -> u8;
+    fn CFRelease(object: *const std::ffi::c_void);
+}
+
+/// The Mac's computer name ("Jane's MacBook Pro"), as System Settings › Sharing shows it.
+fn computer_name() -> Option<String> {
+    const UTF8: u32 = 0x0800_0100; // kCFStringEncodingUTF8
+    unsafe {
+        let name = SCDynamicStoreCopyComputerName(std::ptr::null(), std::ptr::null_mut());
+        if name.is_null() {
+            return None;
+        }
+        let mut buffer = [0 as std::ffi::c_char; 1024];
+        let copied = CFStringGetCString(name, buffer.as_mut_ptr(), buffer.len() as isize, UTF8) != 0;
+        CFRelease(name);
+        copied.then(|| std::ffi::CStr::from_ptr(buffer.as_ptr()).to_string_lossy().trim().to_string())
+    }
 }
 
 /// What a report is about.
@@ -1004,7 +1129,7 @@ pub fn endpoint(value: Option<&str>) -> Result<Url, String> {
     let url: Url = text.parse().map_err(|e| format!("{ENDPOINT_ENV} isn't a URL: {e}"))?;
     match url.scheme() {
         "https" => Ok(url),
-        "http" if crate::updates::is_loopback(&url) => Ok(url),
+        "http" if crate::is_loopback(&url) => Ok(url),
         _ => Err(format!("{ENDPOINT_ENV} must be an https URL, or http on this Mac (127.0.0.1)")),
     }
 }
@@ -1053,6 +1178,16 @@ struct State {
     tries: BTreeMap<String, u32>,
 }
 
+/// Where crashes come from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CrashSource {
+    /// The .ips files macOS writes (the GitHub edition): PlayFX's are told from other apps' by their header.
+    Ips,
+    /// The inbox StreamCore fills from MetricKit (the App Store edition): one JSON file per crash, delivered at the
+    /// launch after it, deleted once it's pending.
+    MetricKit,
+}
+
 /// Where the reports module keeps and finds things.
 #[derive(Debug, Clone)]
 pub struct Paths {
@@ -1060,8 +1195,9 @@ pub struct Paths {
     pub dir: PathBuf,
     /// The app's log, playfx.log (the log plugin rotates it out to `playfx_<date>.log` beside it).
     pub log: PathBuf,
-    /// ~/Library/Logs/DiagnosticReports.
+    /// ~/Library/Logs/DiagnosticReports (.ips), or `<app_data_dir>/reports/metrickit` (MetricKit).
     pub crashes: PathBuf,
+    pub source: CrashSource,
 }
 
 #[derive(Default)]
@@ -1199,19 +1335,7 @@ impl Reports {
     fn log_at(&self, times: Option<&CrashTimes>, lines: usize) -> String {
         let Some(times) = times else { return self.log_tail(lines) };
         let local = times.crashed.as_str();
-        let stem = self.paths.log.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
-        let rotated = format!("{stem}_");
-        let dir = self.paths.log.parent().map(Path::to_path_buf).unwrap_or_default();
-        let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
-            .map(|dir| dir.flatten().map(|e| e.path()).collect::<Vec<_>>())
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|path| path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with(&rotated) && n.ends_with(".log")))
-            .collect();
-        // Rotated files are named by the time they were rotated out: oldest first, then the one written now.
-        files.sort();
-        files.push(self.paths.log.clone());
-        let texts: Vec<String> = files.iter().filter_map(|f| std::fs::read_to_string(f).ok()).collect();
+        let texts = self.log_texts();
         let all: Vec<&str> = texts.iter().flat_map(|text| text.lines()).collect();
         // The last line written by the crash's time; the lines with no time after it are part of it.
         let Some(last) = all.iter().rposition(|line| line_time(line).is_some_and(|t| t.as_str() <= local)) else {
@@ -1233,11 +1357,102 @@ impl Reports {
         all[end.saturating_sub(lines)..end].join("\n")
     }
 
+    /// The log's files, oldest first: those rotated out of playfx.log, then playfx.log.
+    fn log_texts(&self) -> Vec<String> {
+        let stem = self.paths.log.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
+        let rotated = format!("{stem}_");
+        let dir = self.paths.log.parent().map(Path::to_path_buf).unwrap_or_default();
+        let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
+            .map(|dir| dir.flatten().map(|e| e.path()).collect::<Vec<_>>())
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|path| path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with(&rotated) && n.ends_with(".log")))
+            .collect();
+        // Rotated files are named by the time they were rotated out: oldest first, then the one written now.
+        files.sort();
+        files.push(self.paths.log.clone());
+        files.iter().filter_map(|f| std::fs::read_to_string(f).ok()).collect()
+    }
+
+    /// The log's last `lines` lines before its last launch line. MetricKit delivers a crash at the launch after it,
+    /// so the session that crashed is the one before the launch that received it: this one (its launch line is
+    /// written once StreamCore is attached, which starts the delivery), or, for a crash received too late in a run
+    /// to be scanned then, the one before this launch, whose line isn't written yet when reports start.
+    fn log_before_launch(&self, lines: usize) -> String {
+        let texts = self.log_texts();
+        let all: Vec<&str> = texts.iter().flat_map(|text| text.lines()).collect();
+        let end = all.iter().rposition(|line| is_launch_line(line)).unwrap_or(all.len());
+        all[end.saturating_sub(lines)..end].join("\n")
+    }
+
+    /// Looks for new crashes: in macOS's .ips files or in MetricKit's inbox, as `paths.source` says. Returns the new
+    /// ones' ids.
+    pub fn scan(&self) -> Result<Vec<String>, String> {
+        match self.paths.source {
+            CrashSource::Ips => self.scan_ips(),
+            CrashSource::MetricKit => self.scan_inbox(),
+        }
+    }
+
+    /// Takes the crashes StreamCore wrote into the inbox (`<id>.json`; `.partial` ones are still being written):
+    /// each one is kept in pending/ with the log of the session before the launch that received it, then deleted
+    /// from the inbox. One that can't be read is tried again at the next look, [`READ_TRIES`] times, then deleted.
+    fn scan_inbox(&self) -> Result<Vec<String>, String> {
+        let state_path = self.paths.dir.join("state.json");
+        let mut state: State = std::fs::read_to_string(&state_path).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
+        let mut present = BTreeSet::new();
+        let mut found = Vec::new();
+        let remove = |path: &Path, id: &str| {
+            std::fs::remove_file(path).unwrap_or_else(|error| log::warn!("Couldn't remove the crash diagnostic {id}: {error}"));
+        };
+        for entry in std::fs::read_dir(&self.paths.crashes).map(|dir| dir.flatten().collect::<Vec<_>>()).unwrap_or_default() {
+            let path = entry.path();
+            let Some(id) = path.file_stem().and_then(|s| s.to_str()).filter(|_| path.extension().is_some_and(|e| e == "json")) else {
+                continue;
+            };
+            if !is_crash_id(id) {
+                continue;
+            }
+            present.insert(id.to_string());
+            // Already taken (its file couldn't be removed then): not twice.
+            if state.seen.contains(id) {
+                remove(&path, id);
+                continue;
+            }
+            match std::fs::read_to_string(&path).map_err(error_text).and_then(|contents| parse_metrickit(&contents)) {
+                Ok(crash) => {
+                    let pending = PendingCrash { crash, log: self.log_before_launch(LOG_LINES) };
+                    write_json(&self.pending_path(id), &serde_json::to_value(&pending).map_err(error_text)?)?;
+                    log::info!("Found a crash report ({id}): it's waiting to be sent");
+                    state.seen.insert(id.to_string());
+                    state.tries.remove(id);
+                    remove(&path, id);
+                    found.push(id.to_string());
+                }
+                Err(error) => {
+                    let tries = state.tries.entry(id.to_string()).or_default();
+                    *tries += 1;
+                    if *tries >= READ_TRIES {
+                        log::warn!("Skipped a crash diagnostic ({id}): {error}");
+                        state.tries.remove(id);
+                        remove(&path, id);
+                    } else {
+                        log::warn!("Couldn't read a crash diagnostic yet ({id}, it's tried again): {error}");
+                    }
+                }
+            }
+        }
+        state.seen.retain(|id| present.contains(id));
+        state.tries.retain(|id, _| present.contains(id));
+        write_json(&state_path, &serde_json::to_value(&state).map_err(error_text)?)?;
+        Ok(found)
+    }
+
     /// Looks for PlayFX crash reports macOS wrote since the last look; each new one is kept in pending/ with the
     /// log up to its time. The very first time, every report already there counts as seen. One that can't be read
     /// (macOS may still be writing it) is tried again at the next look, [`READ_TRIES`] times. Returns the new ones'
     /// ids.
-    pub fn scan(&self) -> Result<Vec<String>, String> {
+    fn scan_ips(&self) -> Result<Vec<String>, String> {
         let state_path = self.paths.dir.join("state.json");
         let first_run = !state_path.exists();
         let mut state: State = match std::fs::read_to_string(&state_path) {
@@ -1619,11 +1834,13 @@ pub async fn report_dismiss<R: Runtime>(app: AppHandle<R>, crash_id: String) -> 
 /// `PLAYFX_REPORTS_ENDPOINT`.
 pub fn attach_reports<R: Runtime>(app: &AppHandle<R>, endpoint_env: Option<&str>) -> Result<(), String> {
     let path = app.path();
-    let paths = Paths {
-        dir: path.app_data_dir().map_err(error_text)?.join("reports"),
-        log: path.app_log_dir().map_err(error_text)?.join("playfx.log"),
-        crashes: path.home_dir().map_err(error_text)?.join("Library/Logs/DiagnosticReports"),
-    };
+    let dir = path.app_data_dir().map_err(error_text)?.join("reports");
+    // The App Store edition is sandboxed: macOS's .ips folder is out of its reach (and its name out of its binary).
+    #[cfg(feature = "github")]
+    let (crashes, source) = (path.home_dir().map_err(error_text)?.join("Library/Logs/DiagnosticReports"), CrashSource::Ips);
+    #[cfg(not(feature = "github"))]
+    let (crashes, source) = (dir.join("metrickit"), CrashSource::MetricKit);
+    let paths = Paths { log: path.app_log_dir().map_err(error_text)?.join("playfx.log"), dir, crashes, source };
     let endpoint = endpoint(endpoint_env);
     match &endpoint {
         Ok(url) if url.as_str() != REPORTS_URL => log::warn!("Reports go to {url} ({ENDPOINT_ENV})"),
@@ -1632,7 +1849,7 @@ pub fn attach_reports<R: Runtime>(app: &AppHandle<R>, endpoint_env: Option<&str>
     }
     let app_info = AppInfo {
         version: app.package_info().version.to_string(),
-        commit: crate::COMMIT.into(),
+        commit: crate::edition::EDITION.commit_label(crate::COMMIT),
         os: crate::macos_version(),
         model: hw_model(),
         arch: arch_name(std::env::consts::ARCH).into(),
@@ -1660,7 +1877,8 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, reports: &'static Reports) {
         .spawn(move || {
             loop {
                 std::thread::sleep(Duration::from_secs(2));
-                reports.tick(Instant::now(), playing(&app));
+                // Nothing goes in the background while the UI is playing.
+                reports.tick(Instant::now(), crate::is_playing(&app));
             }
         })
         .map(drop)
@@ -1672,9 +1890,4 @@ pub fn remember_consoles<R: Runtime>(app: &AppHandle<R>, reply: &Value) {
     if let Some(reports) = app.try_state::<ReportsHandle>() {
         reports.0.remember_consoles(reply);
     }
-}
-
-/// Whether the UI is playing: nothing is sent in the background then.
-fn playing<R: Runtime>(app: &AppHandle<R>) -> bool {
-    app.try_state::<crate::updates::UpdatesHandle>().is_some_and(|u| u.playing.load(std::sync::atomic::Ordering::SeqCst))
 }

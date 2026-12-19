@@ -61,6 +61,18 @@ private func emit(_ object: [String: Any]) {
 @_cdecl("sc_free")
 public func sc_free(_ p: UnsafeMutablePointer<CChar>?) { free(p) }
 
+/// Whether this library was built for the Mac App Store edition (Swift's APPSTORE condition). Any thread.
+@_cdecl("sc_is_app_store_build")
+public func sc_is_app_store_build() -> Bool { Edition.isAppStore }
+
+/// Starts writing macOS's crash diagnostics (MetricKit) into `dir`, an absolute path: creates it (0700) and
+/// subscribes once, so a later call returns true and changes nothing. False if `dir` can't be created. The file
+/// format is in CrashDiagnostics.swift. Any thread; both editions have it, the App Store edition calls it.
+@_cdecl("sc_crash_diagnostics_start")
+public func sc_crash_diagnostics_start(_ dir: UnsafePointer<CChar>) -> Bool {
+    CrashDiagnostics.start(dir: URL(fileURLWithPath: String(cString: dir), isDirectory: true))
+}
+
 /// Receives session events as JSON: {"type":"connected"} | {"type":"remoteProgress","stage":"linking"|"data"|"connected"} | {"type":"quit","reason":..,"error":bool,"kind":"final"|"busy"|"dropped"|"stopped"} |
 /// {"type":"loginPin","incorrect":bool} | {"type":"nickname","name":..}. Called from any thread.
 @_cdecl("sc_set_event_callback")
@@ -202,7 +214,8 @@ public func sc_peer_wifi_status() -> UnsafeMutablePointer<CChar> {
 }
 
 /// Pauses AWDL (asking for the administrator password) or lets it back. Blocks while the password prompt is
-/// open, so not on the main thread. {"state", "outcome": "done" | "cancelled"}, or {"error"}.
+/// open, so not on the main thread. {"state", "outcome": "done" | "cancelled"}, or {"error"}. The App Store edition
+/// never pauses: {"error": "Steady Wi-Fi isn't available in the App Store edition"}.
 @_cdecl("sc_peer_wifi_set_paused")
 public func sc_peer_wifi_set_paused(_ paused: Bool) -> UnsafeMutablePointer<CChar> {
     guard paused else { return json(["state": PeerWifi.resume().rawValue, "outcome": "done"]) }
@@ -210,8 +223,12 @@ public func sc_peer_wifi_set_paused(_ paused: Bool) -> UnsafeMutablePointer<CCha
     case .done: return json(["state": PeerWifi.state.rawValue, "outcome": "done"])
     case .cancelled: return json(["state": PeerWifi.state.rawValue, "outcome": "cancelled"])
     case .failed(let message):
+        #if APPSTORE
+        return failure(message) // Steady Wi-Fi isn't in the App Store edition; its UI never asks.
+        #else
         Log.warning(.session, "Couldn't pause AirDrop and Handoff: \(message)")
         return failure("Couldn't pause AirDrop and Handoff: \(message)")
+        #endif
     }
 }
 

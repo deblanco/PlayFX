@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The Mac App Store edition's entitlements (tauri.appstore.conf.json). The GitHub edition keeps Entitlements.plist.
+  Deliberately not here: device.bluetooth (device.usb already opens the pads' HID for USB and Bluetooth), device.hid,
+  multicast, any temporary exception, keychain-access-groups, and everything under com.apple.security.cs.*.
+-->
+<plist version="1.0">
+<dict>
+	<!-- Required for the Mac App Store. -->
+	<key>com.apple.security.app-sandbox</key><true/>
+	<!-- Outgoing connections: discovery, wake, the session's TCP and UDP, STUN, UPnP and PSN. -->
+	<key>com.apple.security.network.client</key><true/>
+	<!-- Incoming: the stream's UDP comes back on sockets PlayFX binds, so both directions are needed. -->
+	<key>com.apple.security.network.server</key><true/>
+	<!-- Voice chat with the Mac's microphone (Info.plist's NSMicrophoneUsageDescription says why). -->
+	<key>com.apple.security.device.audio-input</key><true/>
+	<!-- The DualSense's haptics and trigger effects: IOHID output reports, over USB and Bluetooth alike. -->
+	<key>com.apple.security.device.usb</key><true/>
+	<!-- The store build's identity, matching its provisioning profile. -->
+	<key>com.apple.application-identifier</key><string>K579SJ8947.com.blankhexadecimal.playfx</string>
+	<key>com.apple.developer.team-identifier</key><string>K579SJ8947</string>
+</dict>
+</plist>

@@ -3,6 +3,7 @@
 How to set up PlayFX, answers to common questions, the keyboard controls, and where to get more help.
 PlayFX plays your PlayStation 5 or PlayStation 4 on your Mac. It isn't made by Sony.
 
+- [Two editions](#two-editions)
 - [Requirements](#requirements)
 - [First-time setup](#first-time-setup)
 - [FAQ](#faq)
@@ -13,6 +14,21 @@ PlayFX plays your PlayStation 5 or PlayStation 4 on your Mac. It isn't made by S
 - [Updating PlayFX](#updating-playfx)
 - [Uninstall or start over](#uninstall-or-start-over)
 - [More help](#more-help)
+
+## Two editions
+
+PlayFX comes in two editions with the same streaming, picture, sound and controllers. Where this guide differs
+between them, it says which one it means:
+
+- **The GitHub edition** updates itself (see [Updating PlayFX](#updating-playfx)) and has
+  [Steady Wi-Fi](#what-is-steady-wi-fi-and-why-does-it-ask-for-my-password).
+- **The App Store edition** is sandboxed like every App Store app, and updated by the App Store. It has no
+  Steady Wi-Fi (an App Store app can't pause AirDrop and Handoff), and it keeps its data in its own container
+  (see [What PlayFX stores, and where](#what-playfx-stores-and-where)).
+
+The diagnostics line in **Settings › Diagnostics** says which one you have: the App Store edition's says
+"App Store" after the build, for example "PlayFX 0.3.0 (e038cd8, App Store)". The two editions are separate apps
+to macOS, with their own settings, pairing and sign-in.
 
 ## Requirements
 
@@ -148,6 +164,10 @@ instead, which wakes the console too.
 
 ### What is Steady Wi-Fi, and why does it ask for my password?
 
+Steady Wi-Fi is in the GitHub edition only. In the App Store edition, do it by hand before you play: in Control
+Center, set **AirDrop** to **No One**, and in **System Settings › General › AirDrop & Handoff**, turn **Handoff**
+off. Turn them back on when you're done.
+
 AirDrop and Handoff share the Mac's Wi-Fi radio. About once a second they take it off your network for
 about 90 ms, and the stream stalls with it. **Steady Wi-Fi** (on the home screen and in Settings › Stream)
 pauses AirDrop, Handoff, Universal Control and wireless Sidecar while PlayFX is open. Measured with a PS5
@@ -168,7 +188,8 @@ macOS turns it back on by itself, so the same button is there.
 
 ### The stream stutters, or the picture hops
 
-- Turn on **Steady Wi-Fi** (above). It's the most common cause on Wi-Fi.
+- Turn on **Steady Wi-Fi** (above; in the App Store edition, turn AirDrop and Handoff off by hand). It's the
+  most common cause on Wi-Fi.
 - Put the console on a cable, and the Mac on 5 GHz or 6 GHz Wi-Fi, on the same network.
 - Lower the Resolution or Bitrate in Settings › Stream, and keep **Lower resolution when the network is
   slow** on.
@@ -358,15 +379,21 @@ normally again.
 - **Reports waiting to be sent** in `~/Library/Application Support/dev.deblanco.playfx/reports`: the
   errors since the last report, which crashes were already sent or not, and the end of the log from
   just after a crash. See [Reports](#reports).
+- **The App Store edition** keeps all of it inside its sandbox container,
+  `~/Library/Containers/com.blankhexadecimal.playfx/Data/Library/`: settings and profiles in
+  `WebKit/com.blankhexadecimal.playfx`, the log in `Logs/com.blankhexadecimal.playfx`, reports in
+  `Application Support/com.blankhexadecimal.playfx/reports`. Its Keychain items are its own, named
+  "PlayFX (com.blankhexadecimal.playfx)" and "PlayFX — PSN (com.blankhexadecimal.playfx)".
 - **Nothing is sent anywhere but your console, Sony, GitHub and, if you send them, PlayFX's
   reports.** PlayFX talks to the console, and to PlayStation Network to sign in, list your consoles and
-  connect over the internet. You sign in on Sony's own page. It asks GitHub whether there's a new
+  connect over the internet. You sign in on Sony's own page. The GitHub edition asks GitHub whether there's a new
   version of PlayFX (see [Updating PlayFX](#updating-playfx)); nothing about you goes with it. Crash
   and error reports are anonymous and only go when you send one or turn on **Send reports
   automatically** (see [Reports](#reports)).
 
 **The only password prompt to expect is Steady Wi-Fi's**, because pausing AirDrop and Handoff needs
-administrator rights. It only opens when you turn Steady Wi-Fi on (and an update asks too, only if PlayFX sits in a folder your account can't change). macOS also asks once for permission to use the local network (to find your
+administrator rights. It only opens when you turn Steady Wi-Fi on (and an update asks too, only if PlayFX sits in a folder your account can't change). Both are in the GitHub edition only: the App Store edition never asks for
+your password. macOS also asks once for permission to use the local network (to find your
 console) and, if you turn it on, the microphone. Those are permission questions, not passwords.
 
 ## Logs and bug reports
@@ -374,7 +401,8 @@ console) and, if you turn it on, the microphone. Those are permission questions,
 Open **Settings › Diagnostics**:
 
 - The first line is the version, for example "PlayFX 0.2.0 (abc1234) on macOS 26.1". Include it in a bug
-  report. **Check for updates**, next to it, asks GitHub for a newer version.
+  report. **Check for updates**, next to it, asks GitHub for a newer version (GitHub edition; the App Store
+  edition updates through the App Store).
 - **Detailed logs** records much more. Turn it on, make the problem happen, then turn it off.
 - **Send reports automatically** sends crash and error reports without asking. It's off until you turn
   it on. See [Reports](#reports).
@@ -382,8 +410,9 @@ Open **Settings › Diagnostics**:
   200 lines of the log) to paste into a bug report.
 - **Send report…** sends an anonymous report now, with what you write about the problem. It shows
   exactly what's sent before you send it.
-- **Open logs folder** shows the log in Finder (`~/Library/Logs/dev.deblanco.playfx`).
-- **Help** opens this page.
+- **Open logs folder** shows the log in Finder (`~/Library/Logs/dev.deblanco.playfx`; in the App Store
+  edition, inside its container: see [What PlayFX stores, and where](#what-playfx-stores-and-where)).
+- **Help** opens this page (the App Store edition opens the [support page](https://deblanco.github.io/PlayFX/support/)).
 - **Discord** opens the PlayFX community on Discord.
 
 Report a bug or ask a question on [the PlayFX Discord](https://discord.gg/yuSgts6Exx) or at
@@ -401,6 +430,9 @@ no account, no consoles, no addresses.
   about the problem.
 - **Send reports automatically** (Settings › Diagnostics, off by default) sends crash reports without
   asking, and errors as they happen (at most one report every 5 minutes).
+- **In the App Store edition**, the sandbox keeps PlayFX away from macOS's crash logs, so macOS hands PlayFX
+  its own crash diagnostics (MetricKit) the next time it opens, sometimes a little after it opens. They go
+  through the same question, preview and setting as above; nothing is sent without them.
 
 **What's sent:** the PlayFX version, macOS version, Mac model and chip type; for a crash, where in
 PlayFX it happened (the code addresses, and the names and IDs of the program's parts); the errors
@@ -417,6 +449,9 @@ deletes it, and passes it to the developer on Discord, where it's deleted after 
 how many reports arrive at once; it doesn't keep it.
 
 ## Updating PlayFX
+
+**App Store edition:** the App Store updates it, like any other app (App Store › Updates, or automatic updates
+in the App Store's settings). Everything below is about the GitHub edition.
 
 From version 0.2.4 on, PlayFX looks for a new version when it opens and every 6 hours while it's open. When
 there is one, the home screen says "PlayFX 0.2.5 is available." (with the new version's number):
@@ -448,12 +483,17 @@ Applications again, replacing the old one. Your consoles, sign-in and settings a
     and profiles).
   - Delete `~/Library/Logs/dev.deblanco.playfx` (logs).
   - Delete `~/Library/Application Support/dev.deblanco.playfx` (reports waiting to be sent).
+- **Uninstall the App Store edition:** quit it and delete it from Applications (or hold the icon in Launchpad
+  and click ✕). To remove what it kept too:
+  - In Keychain Access, delete the items named "PlayFX (com.blankhexadecimal.playfx)" and
+    "PlayFX — PSN (com.blankhexadecimal.playfx)".
+  - Delete `~/Library/Containers/com.blankhexadecimal.playfx` (settings, profiles, logs and reports).
 
 ## More help
 
 - [README](../README.md): what PlayFX does, the picture settings in detail, building from source.
 - [Network](NETWORK.md): what makes a stream stutter on the network, and what PlayFX does about it.
 - [Frame interpolation](FRAME_INTERPOLATION.md): how it works and what was measured.
-- [Releases](https://github.com/deblanco/PlayFX/releases): the latest version.
+- [Releases](https://github.com/deblanco/PlayFX/releases): the GitHub edition's versions.
 - [Discord](https://discord.gg/yuSgts6Exx): the PlayFX community, for news, questions and bug reports.
 - [Issues](https://github.com/deblanco/PlayFX/issues): bug reports and questions.

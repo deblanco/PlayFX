@@ -1,21 +1,30 @@
 //! The desktop app's commands and the bridge to StreamCore. The app's entry point (window setup, the
 //! native callbacks) lives in `main.rs`, a thin adapter that only runs against a real window.
 
+#[cfg(all(feature = "github", feature = "appstore"))]
+compile_error!("Build one edition: the App Store edition is `--no-default-features --features appstore`.");
+#[cfg(not(any(feature = "github", feature = "appstore")))]
+compile_error!("Build one edition: `github` (the default) or `appstore` (with `--no-default-features`).");
+
 #[cfg(debug_assertions)]
 pub mod dev_control;
+pub mod edition;
 #[cfg(target_os = "macos")]
 mod ffi;
 mod native;
 pub mod reports;
 #[cfg(test)]
 mod tests;
+#[cfg(feature = "github")]
 pub mod updates;
 
+use edition::EDITION;
 use native::{
     controller_state, is_psn_redirect, psn_account, native_level, renderer_status_json, reply, tail_lines, with_psn_token, CoreHandle, RendererState,
     NativeCore, PointerTouch,
 };
 use serde_json::Value;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Builder, Emitter, Manager, RunEvent, Runtime, Url, WebviewUrl, WebviewWindowBuilder};
 
 const PSN_WINDOW: &str = "psn-login";
@@ -407,13 +416,11 @@ fn open(target: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The players' help page (docs/HELP.md): requirements, setup, FAQ, the keyboard map.
-const HELP_URL: &str = "https://github.com/deblanco/PlayFX/blob/main/docs/HELP.md";
-
-/// Opens the help page in the browser. The URL is fixed here, never taken from the web view.
+/// Opens the players' help page (requirements, setup, FAQ, the keyboard map; see [`edition::Edition::help_url`]) in
+/// the browser. The URL is fixed here, never taken from the web view.
 #[tauri::command(async)]
 fn open_help() -> Result<(), String> {
-    open(HELP_URL)
+    open(EDITION.help_url())
 }
 
 /// The PlayFX community on Discord: news, questions and bug reports.
@@ -437,14 +444,39 @@ fn open_local_network_settings() -> Result<(), String> {
 /// The commit the app was built from (see build.rs): "e038cd8", "e038cd8+changes", or "unknown".
 pub const COMMIT: &str = env!("PLAYFX_COMMIT");
 
-/// "macOS 27.2", from `sw_vers` ("macOS" alone if it can't be read).
+/// "macOS 27.2", from the `kern.osproductversion` sysctl ("macOS" alone if it can't be read).
 pub(crate) fn macos_version() -> String {
-    let version = std::process::Command::new("sw_vers")
-        .arg("-productVersion")
-        .output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        .unwrap_or_default();
-    format!("macOS {version}").trim_end().to_string()
+    os_version_line(&sysctl_text(c"kern.osproductversion"))
+}
+
+/// "macOS <version>", or "macOS" when there's no version.
+fn os_version_line(version: &str) -> String {
+    format!("macOS {}", version.trim()).trim_end().to_string()
+}
+
+/// A string sysctl's value ("" if it can't be read).
+pub(crate) fn sysctl_text(name: &std::ffi::CStr) -> String {
+    let mut buffer = [0u8; 256];
+    let mut size = buffer.len();
+    let read = unsafe { libc::sysctlbyname(name.as_ptr(), buffer.as_mut_ptr().cast(), &mut size, std::ptr::null_mut(), 0) };
+    if read != 0 {
+        return String::new();
+    }
+    let bytes = &buffer[..size.min(buffer.len())];
+    String::from_utf8_lossy(bytes.split(|&b| b == 0).next().unwrap_or_default()).into_owned()
+}
+
+/// Whether a URL is on this Mac (localhost, 127.0.0.1, ::1): the only place an endpoint override may use http.
+pub(crate) fn is_loopback(url: &Url) -> bool {
+    match url.host_str() {
+        Some("localhost") => true,
+        Some(host) => host
+            .trim_start_matches('[')
+            .trim_end_matches(']')
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback()),
+        None => false,
+    }
 }
 
 /// "PlayFX 0.1.0 (e038cd8) on macOS 27.2": what the log says at start and the Diagnostics panel shows.
@@ -452,13 +484,15 @@ pub fn build_line(version: &str, commit: &str, os: &str) -> String {
     format!("PlayFX {version} ({commit}) on {os}")
 }
 
-/// The app's version, the commit it was built from and the macOS version, for the Diagnostics panel.
+/// The app's version, the commit it was built from (", App Store" after it in that edition), the macOS version and
+/// the edition ("github" or "appStore"), for the Diagnostics panel and the UI's edition-specific parts.
 #[tauri::command(async)]
 fn app_info<R: Runtime>(app: AppHandle<R>) -> Value {
     serde_json::json!({
         "appVersion": app.package_info().version.to_string(),
-        "commit": COMMIT,
+        "commit": EDITION.commit_label(COMMIT),
         "os": macos_version(),
+        "edition": EDITION.name(),
     })
 }
 
@@ -469,7 +503,7 @@ fn diagnostics<R: Runtime>(app: AppHandle<R>) -> Result<Value, String> {
     let log = std::fs::read_to_string(dir.join("playfx.log")).unwrap_or_default();
     Ok(serde_json::json!({
         "appVersion": app.package_info().version.to_string(),
-        "commit": COMMIT,
+        "commit": EDITION.commit_label(COMMIT),
         "os": macos_version(),
         "logFolder": dir.display().to_string(),
         "recentLog": tail_lines(&log, 200),
@@ -496,9 +530,27 @@ fn renderer_status<R: Runtime>(app: AppHandle<R>) -> Result<Value, String> {
     Ok(renderer_status_json(&state, &stats))
 }
 
-/// Registers the commands the React UI invokes (see apps/desktop/src/core/core.ts).
+/// Whether the UI is playing (`set_playing`): from Play until it's back home, including the stretches where
+/// StreamCore holds no session (a PSN token refresh before the start, a retry, a reconnect). Reports send nothing in
+/// the background then, and the GitHub edition's updates neither install nor restart.
+#[derive(Default)]
+pub struct Playing(pub AtomicBool);
+
+/// Whether the UI says it's playing (false before `Playing` is managed).
+pub fn is_playing<R: Runtime>(app: &AppHandle<R>) -> bool {
+    app.try_state::<Playing>().is_some_and(|playing| playing.0.load(Ordering::SeqCst))
+}
+
+/// The UI tells whether it's playing (a stream started, starting or reconnecting).
+#[tauri::command]
+fn set_playing<R: Runtime>(app: AppHandle<R>, playing: bool) {
+    app.state::<Playing>().0.store(playing, Ordering::SeqCst);
+}
+
+/// Registers the commands the React UI invokes (see apps/desktop/src/core/core.ts), and the state they share. The
+/// App Store edition has no update commands.
 pub fn with_commands<R: Runtime>(builder: Builder<R>) -> Builder<R> {
-    builder.invoke_handler(tauri::generate_handler![
+    builder.manage(Playing::default()).invoke_handler(tauri::generate_handler![
         discover,
         register_console,
         wakeup,
@@ -537,10 +589,14 @@ pub fn with_commands<R: Runtime>(builder: Builder<R>) -> Builder<R> {
         diagnostics,
         app_info,
         renderer_status,
+        set_playing,
+        #[cfg(feature = "github")]
         updates::update_check,
+        #[cfg(feature = "github")]
         updates::update_install,
+        #[cfg(feature = "github")]
         updates::update_restart,
-        updates::update_set_playing,
+        #[cfg(feature = "github")]
         updates::open_release_page,
         reports::reports_configure,
         reports::reports_pending,
@@ -617,11 +673,12 @@ pub fn start_dev_control<R: Runtime>(app: &AppHandle<R>, port: Option<u16>) -> O
 /// and its Metal view under the main window's web view. Called from `main.rs` during setup, on the
 /// main thread, as AppKit requires.
 pub fn attach_streamcore(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
-    log::info!("{} starting", build_line(&app.package_info().version.to_string(), COMMIT, &macos_version()));
+    log::info!("{} starting", build_line(&app.package_info().version.to_string(), &EDITION.commit_label(COMMIT), &macos_version()));
     let _ = APP.set(app.handle().clone());
     #[cfg(target_os = "macos")]
     {
         app.manage(CoreHandle(&ffi::MacCore));
+        check_edition(app.handle());
         #[cfg(debug_assertions)]
         start_dev_control(app.handle(), dev_control::port(std::env::var(dev_control::ENV).ok().as_deref()));
         unsafe { ffi::sc_set_event_callback(Some(on_stream_event)) };
@@ -636,4 +693,30 @@ pub fn attach_streamcore(app: &tauri::App) -> Result<(), Box<dyn std::error::Err
         }
     }
     Ok(())
+}
+
+/// StreamCore built for the other edition is a broken build (build.rs passes the edition on to Swift): said as an
+/// error, so it's reported. In the App Store edition, crashes come from MetricKit: StreamCore writes each one into
+/// the reports' inbox (`reports::attach_reports` runs first and names it), where the next scan picks it up.
+pub fn check_edition<R: Runtime>(app: &AppHandle<R>) {
+    let core = core(app);
+    if core.is_app_store_build() != EDITION.is_app_store() {
+        log::error!(
+            "Mismatched build: the app is the {} edition but StreamCore was built for the {}",
+            EDITION.name(),
+            if core.is_app_store_build() { "appStore" } else { "github" }
+        );
+    }
+    if !EDITION.is_app_store() {
+        return;
+    }
+    let inbox = app
+        .try_state::<reports::ReportsHandle>()
+        .filter(|reports| reports.0.paths.source == reports::CrashSource::MetricKit)
+        .map(|reports| reports.0.paths.crashes.display().to_string());
+    match inbox {
+        Some(dir) if core.start_crash_diagnostics(&dir) => log::info!("Crash diagnostics on (MetricKit)"),
+        Some(dir) => log::warn!("Couldn't start the crash diagnostics in {dir}"),
+        None => log::warn!("No crash diagnostics: the reports aren't set up"),
+    }
 }

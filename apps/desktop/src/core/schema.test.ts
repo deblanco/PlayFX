@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Exit, Option, Schema } from "effect"
 import {
+  AppInfo,
   Credentials,
   defaultSettings,
   DiscoveredConsoles,
@@ -277,5 +278,18 @@ describe("decodeUnknownOption on a union", () => {
   it("is Some only for a valid event", () => {
     expect(Option.isSome(Schema.decodeUnknownOption(StreamEvent)({ type: "connected" }))).toBe(true)
     expect(Option.isSome(Schema.decodeUnknownOption(StreamEvent)({ type: "nope" }))).toBe(false)
+  })
+})
+
+describe("AppInfo", () => {
+  it("names the edition: github or appStore, nothing else", () => {
+    const info = { appVersion: "0.3.0", commit: "e038cd8", os: "macOS 27.2" }
+    expect(decodes(AppInfo, { ...info, edition: "github" })).toBe(true)
+    expect(decodes(AppInfo, { ...info, commit: "e038cd8, App Store", edition: "appStore" })).toBe(true)
+    for (const edition of ["appstore", "AppStore", "", null, undefined]) {
+      expect(decodes(AppInfo, { ...info, edition })).toBe(false)
+    }
+    // An older native side, without the field: not decoded (the edition-specific parts then stay hidden).
+    expect(decodes(AppInfo, info)).toBe(false)
   })
 })

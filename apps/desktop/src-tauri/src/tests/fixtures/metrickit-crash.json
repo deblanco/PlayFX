@@ -1,0 +1,101 @@
+{
+  "format": 1,
+  "timeStampBegin": "2026-12-18T10:00:00Z",
+  "timeStampEnd": "2026-12-18T10:22:33Z",
+  "diagnostic": {
+    "version": "1.0.0",
+    "callStackTree": {
+      "callStackPerThread": true,
+      "callStacks": [
+        {
+          "threadAttributed": false,
+          "callStackRootFrames": [
+            {
+              "binaryUUID": "9A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9",
+              "offsetIntoBinaryTextSegment": 4660,
+              "sampleCount": 1,
+              "binaryName": "libsystem_kernel.dylib",
+              "address": 7516196404,
+              "subFrames": [
+                {
+                  "binaryUUID": "0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0",
+                  "offsetIntoBinaryTextSegment": 10000,
+                  "sampleCount": 1,
+                  "binaryName": "psrp-desktop",
+                  "address": 4294977000
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "threadAttributed": true,
+          "callStackRootFrames": [
+            {
+              "binaryUUID": "0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0",
+              "offsetIntoBinaryTextSegment": 1715004,
+              "sampleCount": 1,
+              "binaryName": "psrp-desktop",
+              "address": 4296682004,
+              "subFrames": [
+                {
+                  "binaryUUID": "0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0",
+                  "offsetIntoBinaryTextSegment": 765424,
+                  "sampleCount": 1,
+                  "binaryName": "psrp-desktop",
+                  "address": 4295732424,
+                  "subFrames": [
+                    {
+                      "binaryUUID": "11223344-5566-7788-99AA-BBCCDDEEFF00",
+                      "offsetIntoBinaryTextSegment": 81920,
+                      "sampleCount": 1,
+                      "binaryName": "VideoToolbox",
+                      "address": 7000081920,
+                      "subFrames": [
+                        {
+                          "binaryUUID": "9A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9",
+                          "offsetIntoBinaryTextSegment": 8192,
+                          "sampleCount": 1,
+                          "binaryName": "libsystem_kernel.dylib",
+                          "address": 7516199936
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "threadAttributed": false,
+          "callStackRootFrames": []
+        }
+      ]
+    },
+    "diagnosticMetaData": {
+      "appBuildVersion": "20261218.1022",
+      "appVersion": "0.3.0",
+      "bundleIdentifier": "com.blankhexadecimal.playfx",
+      "deviceType": "Mac14,2",
+      "exceptionCode": 0,
+      "exceptionType": 1,
+      "isTestFlightApp": false,
+      "lowPowerModeEnabled": false,
+      "osVersion": "macOS 27.2 (FORBIDDEN-build)",
+      "platformArchitecture": "arm64e",
+      "regionFormat": "FORBIDDEN-region",
+      "signal": 11,
+      "terminationReason": "Namespace SIGNAL, Code 11 Segmentation fault: 11",
+      "virtualMemoryRegionInfo": "0 is not in any region. FORBIDDEN /Users/jappleseed/Library",
+      "objectiveCexceptionReason": {
+        "composedMessage": "*** -[NSArray objectAtIndex:]: index 3 beyond bounds [0 .. 2] in /Users/jappleseed/Movies",
+        "formatString": "*** -[NSArray objectAtIndex:]: index %lu beyond bounds [0 .. %lu]",
+        "arguments": ["3", "2"],
+        "exceptionType": "NSRangeException",
+        "className": "NSArray",
+        "exceptionName": "NSRangeException"
+      }
+    }
+  }
+}

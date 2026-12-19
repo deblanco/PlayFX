@@ -51,6 +51,42 @@ private func block(until semaphore: DispatchSemaphore) -> Bool { semaphore.wait(
 
 extension Serial {
     @Suite struct BridgeTests {
+        @Test func saysWhichEditionItIs() {
+            #if APPSTORE
+            #expect(sc_is_app_store_build())
+            #else
+            #expect(!sc_is_app_store_build())
+            #endif
+        }
+
+        @Test func startsTheCrashInboxOnce() throws {
+            let root = FileManager.default.temporaryDirectory.appendingPathComponent("playfx-bridge-mx-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: root) }
+            let first = root.appendingPathComponent("reports/metrickit")
+            let earlier = CrashDiagnostics.folder?.path // nil unless something in this process started it already
+            #expect(first.path.withCString(sc_crash_diagnostics_start))
+            let mode = try FileManager.default.attributesOfItem(atPath: first.path)[.posixPermissions] as? Int
+            #expect(mode == 0o700)
+            #expect(CrashDiagnostics.folder?.path == (earlier ?? first.path))
+            // A second call only makes its folder; the subscription stays as it was.
+            let second = root.appendingPathComponent("other")
+            #expect(second.path.withCString(sc_crash_diagnostics_start))
+            #expect(FileManager.default.fileExists(atPath: second.path))
+            #expect(CrashDiagnostics.folder?.path == (earlier ?? first.path))
+            // A folder that can't exist: under a plain file.
+            let file = root.appendingPathComponent("file")
+            FileManager.default.createFile(atPath: file.path, contents: nil)
+            #expect(!file.appendingPathComponent("inbox").path.withCString(sc_crash_diagnostics_start))
+        }
+
+        @Test func theSubscriberHandsCrashesToTheInbox() throws {
+            let root = FileManager.default.temporaryDirectory.appendingPathComponent("playfx-bridge-mx-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: root) }
+            #expect(CrashDiagnosticInbox.makeFolder(root))
+            CrashDiagnosticSubscriber(dir: root).didReceive([]) // nothing delivered, nothing written
+            #expect(try FileManager.default.contentsOfDirectory(atPath: root.path).isEmpty)
+        }
+
         @Test func logsReachTheHostScrubbed() {
             sc_set_log_callback({ level, area, message in
                 receivedLogs.append("\(level) \(String(cString: area)) \(String(cString: message))")

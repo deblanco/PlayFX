@@ -22,8 +22,8 @@ public enum SecretStores {
 }
 
 public final class KeychainSecretStore: SecretStore {
-    private let service: String
-    public init(service: String = "PlayFX") { self.service = service }
+    let service: String
+    public init(service: String = Edition.keychainService("PlayFX")) { self.service = service }
 
     private func query(_ key: String) -> [CFString: Any] {
         [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: key]

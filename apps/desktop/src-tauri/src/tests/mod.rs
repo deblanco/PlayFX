@@ -9,6 +9,7 @@ mod ffi;
 mod logging;
 mod native;
 mod reports;
+#[cfg(feature = "github")]
 mod updates;
 
 /// What the app's `open` would have opened (in Finder, the browser or System Settings), across tests.

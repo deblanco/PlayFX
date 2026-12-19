@@ -3,7 +3,11 @@
 Roadmap and gap list for **PlayFX** — a macOS PS5 (and PS4) Remote Play client.
 Status legend: ✅ done · 🔶 partial · ❌ not started.
 
-Last updated 2026-12-19, after **the README's frame-generation engines**: VideoToolbox, RIFE and MetalFX side by
+Last updated 2026-12-19, after **two editions, GitHub and the Mac App Store**: one code base, the edition picked at
+build time by a Cargo feature (`appstore`); the store edition is sandboxed, without the updater or Steady Wi-Fi,
+with crash reports from MetricKit, and `scripts/release-appstore.sh` builds, checks and uploads it (see P4, "Two
+editions"; TS 480 tests; Rust 138 (GitHub) and 120 (store), 93.9% and 94.0% lines; StreamCore 573 and 564 in the
+store build; PlayFXProtocol 914; App Store release script 140 checks). Before that, **the README's frame-generation engines**: VideoToolbox, RIFE and MetalFX side by
 side (what each runs on, images per frame, cost, delay, picture) and which to use. Before that, **version 0.3.0**: the first release on PlayFXProtocol, with internet play,
 the reports and the rest since 0.2.4. Before that, **the reports Worker on its own host name**: the app sends to
 `playfx-reports.blankhexadecimal.com`, and the Worker's workers.dev address is off. Before that, **CI made deterministic**: 13 of the last 30 CI runs had failed, always in a Swift test
@@ -239,7 +243,7 @@ packages/playfxprotocol Swift package: PlayFX's own Remote Play protocol (propri
     the desktop app on the real PS5 (connects in ~27 s; settings reconnect in 39 s). Still to do: a run
     from another network (phone hotspot) — needs the user.
   - ✅ Verified on the real account and PS5 (via `psrp stream --psn`, routed through PSN from the home
-    network): PSN lists PS5-454; connected in 28 s (UPnP mapping, PSN-side registration, data hole);
+    network): PSN lists the test PS5; connected in 28 s (UPnP mapping, PSN-side registration, data hole);
     1280×720 with 0 lost frames; controller input reaches the console; cancelling mid-setup exits in
     0.5 s with a clean "Stopped". Still to do: the desktop UI flow and a run from another network (phone
     hotspot) — the "internet" row only appears when the console isn't found locally.
@@ -861,7 +865,7 @@ Work items:
   discovery's host ID is, so the console merges with it (and its address is filled in) once it's found at home;
   until then it plays over the internet. The first-run guide mentions it. Verified by unit tests at every layer
   (stand-ins for the session; the shim refuses bad input before any network), not on a console. **Needs a
-  console session:** pair PS5-454 this way, then (1) play it on the home network (the main question), (2) play
+  console session:** pair the test PS5 this way, then (1) play it on the home network (the main question), (2) play
   it over the internet, (3) check it merges with the discovered console (host ID = MAC) rather than showing
   twice, and (4) a failure case (Remote Play off, another PSN account) for the real messages. PS5 only (PSN lists
   PS5s); networks that block hole punching still need the PIN.
@@ -929,7 +933,7 @@ in a normal tab). StreamCore keeps its iOS target in `Package.swift`, but nothin
   native frameworks first (`packages/playfxprotocol/DESIGN.md`: Network.framework, Wi-Fi video service class,
   kernel receive timestamps, `NWPathMonitor`, CryptoKit/CommonCrypto), built clean-room: spec writers read
   chiaki-ng and write facts only into `docs/protocol`; implementers get only the spec and never open chiaki. A best-effort
-  clean room (AI models have seen chiaki); a lawyer reviews before an App Store submission.
+  clean room (AI models have seen chiaki).
   - ✅ Spec, milestone 1 (2026-11-23): `docs/protocol` README (process, conventions), discovery + wake,
     registration, RP crypt (14 constant tables as hex with SHA-256s), session init, ctrl channel, test vectors.
     Verified: an independent Python script written from the spec text reproduced 82 values that a C harness
@@ -951,7 +955,7 @@ in a normal tab). StreamCore keeps its iOS target in `Package.swift`, but nothin
     moved to another address by a later answer. 91 tests, 96.8% lines. `pfxp discover | wake | pair` drives
     it on a real console (pairings saved apart from psrp's, 0600). Not yet on a console.
   - ✅ Hardware round (2026-11-23, the user's PS5, system 14230000, LAN), with `pfxp`: discovery (unicast and
-    broadcast) found PS5-454 in standby with the same name, state, host ID and system version as `psrp
+    broadcast) found the test PS5 in standby with the same name, state, host ID and system version as `psrp
     discover`; `pfxp wake` brought it from rest to ready in under 10 s; `pfxp pair` paired in 0.1 s and got the
     same registration key, RP key, MAC and nickname that libchiaki stored for that account (so the decryption
     is right and the old pairing stays valid). The first three pairing attempts failed: a PS5 pads
@@ -1225,8 +1229,8 @@ in a normal tab). StreamCore keeps its iOS target in `Package.swift`, but nothin
   - ✅ Provenance and risk record (2026-11-24, `docs/PROVENANCE.md`; removed from the repository on 2026-11-25 at the
     owner's request, still in git history): how the protocol code was written (roles, what
     each read, the clean-room rules, verification, the one known slip), the limits of the clean room (AI training
-    data above all), and the remaining risks with Sony's crypto constants as the largest. Not legal advice; the owner
-    chose not to involve a lawyer. The scratch copies of chiaki-ng sources and the test programs built from them
+    data above all), and the remaining risks with Sony's crypto constants as the largest. Not legal advice.
+    The scratch copies of chiaki-ng sources and the test programs built from them
     (outside the repository) were deleted.
   - ✅ Licence rule settled (2026-11-24, the owner): MPL-2.0 is allowed only as an unmodified dependency (the five
     crates Tauri brings in: cssparser, cssparser-macros, dtoa-short, selectors, option-ext); GPL/LGPL/AGPL and
@@ -1319,7 +1323,7 @@ in a normal tab). StreamCore keeps its iOS target in `Package.swift`, but nothin
   licence section says the same. Left for the user: five MPL-2.0 Rust crates come with Tauri itself
   (cssparser, cssparser-macros, dtoa-short and selectors through tauri-utils' dom_query; option-ext through
   dirs), unmodified, file-level copyleft whose sources the list links; and the old AGPL releases and history
-  stay what they were. Not legal advice; a lawyer's review is still planned before an App Store submission.
+  stay what they were. Not legal advice.
   - History (2026-11-20 to 2026-11-24): PlayFX was AGPL-3.0-only because it linked libchiaki; `LICENSE`,
     `NOTICE` and the Source code button were its compliance, and the first public release shipped
     `THIRD_PARTY_LICENSES`. No shadcn/studio code was ever taken (MIT with a Commons Clause).
@@ -1349,7 +1353,7 @@ in a normal tab). StreamCore keeps its iOS target in `Package.swift`, but nothin
   the STUN servers (Google's and Moonlight's) and UPnP for internet play, the Mac updater's GitHub checks, and the
   reports Worker. The error reports section follows the Mac app's reports (asked each time unless "Send reports
   automatically" is on, a preview of exactly what's sent, crashes and Send report… with a description; updated
-  2026-12-19 when they shipped). **Left:** checking it against the iOS app if it sends reports too, a lawyer's read of both legal pages before submission; the App Store
+  2026-12-19 when they shipped). **Left:** checking it against the iOS app if it sends reports too; the App Store
   badge and link once the app is live. Checked in Chrome at 1440×900 and 390×844 (built with `vite build`, four
   pages, relative URLs).
 - 🔶 **In-app updates through GitHub Releases** (built 2026-11-21; **not yet verified end to end**, which needs a
@@ -1456,6 +1460,57 @@ in a normal tab). StreamCore keeps its iOS target in `Package.swift`, but nothin
 - ✅ **Reproducibility**: no Homebrew dependencies: libopus is vendored in StreamCore (`Sources/CLibopus`, with
   the release tarball's checksum) and compiled with the package (2026-11-24); libchiaki, `build-chiaki.sh` and
   `vendor/` are gone (2026-11-24).
+- 🔶 **Two editions: GitHub and the Mac App Store** (built 2026-12-19; [docs/APP_STORE.md](docs/APP_STORE.md)).
+  The free edition stays the Developer ID DMG from GitHub with the in-app updater; a paid one goes on the Mac App
+  Store. One code base: the edition is a Cargo feature (`default = ["github"]`; the store build is
+  `--no-default-features --features appstore`, and a `compile_error!` stops a build with both or neither),
+  `build.rs` passes it to the Swift build as `PLAYFX_APPSTORE=1` (StreamCore's `APPSTORE` define), and the UI reads
+  it from `app_info`'s `edition`.
+  - Built: the store edition (`com.blankhexadecimal.playfx`, `tauri.appstore.conf.json`,
+    `Entitlements.appstore.plist`: sandbox, network client and server, microphone, USB; `PrivacyInfo.xcprivacy`)
+    has no updater (plugin, commands, config and UI gone), no Steady Wi-Fi (the administrator-privileges pause is
+    compiled out and hidden in the UI), crash reports from MetricKit (StreamCore writes each crash diagnostic into
+    an inbox in the container; `reports.rs` turns it into the same pending crash, preview and consent), its own
+    Keychain service names, Help opening the site's support page, and ", App Store" after the commit in the
+    diagnostics line and reports. Shared fixes in both editions: `macos-private-api` removed (a no-op since Tauri
+    2.12.1; wry sets the transparency itself), `malloc_logger` out of the shipped library (into `pfxp` and the
+    tests), `sw_vers`/`scutil` replaced by `sysctlbyname` and `SCDynamicStoreCopyComputerName`.
+  - `scripts/release-appstore.sh`: checks the Apple Distribution and Mac Installer Distribution certificates,
+    the provisioning profile (App ID, team, expiry, macOS, no devices, the signing certificate) and the App Store
+    Connect API key (from the keychain, written mode 600 to a temporary folder for altool's `--p8-file-path`,
+    never on a command line) before the long part; a build number from the UTC clock (`20261219.905`) that must
+    be above the last upload; the gates of both editions; the build in its own target folder; checks of the
+    built app (sandbox and entitlements, no `get-task-allow`, temporary exceptions or `cs.*`, bundle ID and
+    build, the embedded profile, arm64 only, one Mach-O, none of the strings App Review flags); the dSYM kept as
+    release.sh does plus an unzipped copy for Xcode Organizer; the `.pkg`, validated then uploaded, the build
+    recorded only after the upload. `--dev [--run] [--gates]` builds the same app sandboxed as
+    `com.blankhexadecimal.playfx.sandboxtest` with no store certificate, opens it, waits for its log inside its
+    container, checks the running process is sandboxed and quits it (never Play, Wake or pair).
+  - Verified: `scripts/test-release-appstore.sh` (fake `security` and `xcrun`, a real ad-hoc signed arm64 app
+    built with clang; 140 checks, every check_profile and check_app failure, the build number, the key, the
+    upload order and the script stopping before the gates) passed 20 runs in a row; `scripts/test-release.sh`
+    still passes (72); a new CI job `appstore` runs clippy and Rust coverage for the store feature and that test.
+    TS 480 tests (98.1% lines, 95.0% branches); Rust 138 tests in the GitHub edition (93.9% lines, 92.1%
+    functions) and 120 in the store edition (94.0%, 92.3%), clippy clean in both; StreamCore 573 tests (92.4%
+    lines, 89.9% in a simulated VM) and 564 with `PLAYFX_APPSTORE=1` (92.5%); PlayFXProtocol 914 (97.9%).
+    `scripts/release-appstore.sh --dev --run` on this Mac (2026-12-19): signed with the team's Apple Development
+    certificate (found by its OU: its name carries the person's ID, not the team's), the five sandbox
+    entitlements and nothing else, arm64 only, `PrivacyInfo.xcprivacy` in Resources; it started sandboxed with
+    its log, data and WebKit store in `~/Library/Containers/com.blankhexadecimal.playfx.sandboxtest`, the web UI
+    loaded and called into Rust, and discovery ran; the only sandbox denials were the MAC-address part of
+    `getifaddrs` (`system-info net.link.addr`) and WebKit's Safe Browsing lookup. The store binary has none of
+    `osascript`, `administrator privileges`, `malloc_logger`, the .ips path, `latest.json`,
+    `_setDrawsBackground`, `developerExtrasEnabled` or `_inspector` (the GitHub one keeps its updater and
+    Steady Wi-Fi strings); neither has a private selector of its own beyond `_gpu`, `_latestFrame`, `_stats`.
+    Window captures (behind the lock screen, so WebKit painted no panels) show StreamCore's idle pattern through
+    the transparent web view in both release builds. The MetricKit check: `kill -SEGV` on the `--dev` app, and
+    at the next launch the diagnostic was in the inbox within seconds and a pending crash 30 s later
+    (`EXC_CRASH SIGSEGV`, 21 threads, images by UUID), so the fixture's keys match a real one.
+  - Left: the Apple Distribution and Mac Installer Distribution certificates, the App ID and the Mac App Store
+    Connect profile; the App Store Connect setup and a Team API key stored in the keychain; the first TestFlight upload (and confirming altool's
+    flags on it); a look at the store window with the screen unlocked; the hardware round in the sandbox
+    (DualSense haptics over USB and Bluetooth, the microphone, pairing into the store keychain items); the
+    export compliance answer (`ITSAppUsesNonExemptEncryption`); the listing's own steps (kept in private notes).
 
 ---
 
@@ -1927,5 +1982,10 @@ and the network console round.
 13. **CI green on every push** (made deterministic 2026-12-18): watch each run after a push; any test that fails
    only sometimes is found and fixed at its cause before new work. *(P0, mandatory)*
 14. **App Store submission of the iPhone and iPad app**: ~~the site's Support, Privacy policy and Terms of use pages~~
-   (done 2026-12-18); left: a lawyer's read of the legal pages, the privacy policy's error reports section checked
+   (done 2026-12-18); left: the privacy policy's error reports section checked
    against the iOS app if it sends reports, and the App Store badge on the site once the app is live. *(P4)*
+15. **The Mac App Store edition** (built 2026-12-19, see P4 "Two editions" and docs/APP_STORE.md): the one-time
+   setup in the Apple Developer portal and App Store Connect (certificates, App ID, profile, agreements, API
+   key); the manual checklist `scripts/release-appstore.sh --dev --run` prints, with the screen unlocked (the
+   run itself and the crash check passed); `--no-upload`, then the first TestFlight build; the sandbox hardware round (haptics over USB and
+   Bluetooth, microphone, pairing); the export compliance and age rating answers; then submit. *(P4)*

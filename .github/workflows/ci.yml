@@ -69,3 +69,37 @@ jobs:
 
       - name: Rust tests and coverage
         run: bun run --cwd apps/desktop coverage:rust
+
+  # The Mac App Store edition (docs/APP_STORE.md), next to `check`: the store feature set (no updater, no Steady
+  # Wi-Fi, MetricKit crash reports) must build without warnings and keep its own coverage, and the store release
+  # script's checks are tested with a fake keychain and altool (no certificates, profile or Apple account here).
+  appstore:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Install JavaScript dependencies
+        run: bun install --frozen-lockfile
+
+      # Tauri embeds the built web UI, so the Rust crate needs it to compile.
+      - name: Build the web UI
+        run: bun run --cwd apps/desktop build
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools-preview, clippy
+
+      - uses: taiki-e/install-action@cargo-llvm-cov
+
+      - name: Clippy (App Store edition)
+        working-directory: apps/desktop/src-tauri
+        run: cargo clippy --all-targets --no-default-features --features appstore -- -D warnings
+
+      - name: Rust tests and coverage (App Store edition)
+        run: bun run --cwd apps/desktop coverage:rust:appstore
+
+      - name: App Store release script
+        run: scripts/test-release-appstore.sh

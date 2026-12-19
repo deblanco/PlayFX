@@ -3,6 +3,31 @@ import Testing
 @testable import StreamCore
 
 @Suite struct SecretStoreTests {
+    @Test func keychainServicesPerEdition() {
+        // GitHub: the names the app has always used.
+        #expect(Edition.keychainService("PlayFX", appStore: false, bundleID: "dev.deblanco.playfx") == "PlayFX")
+        #expect(Edition.keychainService("PlayFX — PSN", appStore: false, bundleID: nil) == "PlayFX — PSN")
+        // App Store: its own items, named after its bundle ID.
+        let id = "com.blankhexadecimal.playfx"
+        #expect(Edition.keychainService("PlayFX", appStore: true, bundleID: id) == "PlayFX (com.blankhexadecimal.playfx)")
+        #expect(Edition.keychainService("PlayFX — PSN", appStore: true, bundleID: id) == "PlayFX — PSN (com.blankhexadecimal.playfx)")
+        #expect(Edition.keychainService("PlayFX", appStore: true, bundleID: nil) == "PlayFX (appstore)")
+        #expect(Edition.keychainService("PlayFX — PSN", appStore: true, bundleID: "") == "PlayFX — PSN (appstore)")
+    }
+
+    @Test func keychainStoresUseThisBuildsEdition() {
+        #if APPSTORE
+        #expect(Edition.isAppStore)
+        let suffix = " (\(Bundle.main.bundleIdentifier.flatMap { $0.isEmpty ? nil : $0 } ?? "appstore"))"
+        #else
+        #expect(!Edition.isAppStore)
+        let suffix = ""
+        #endif
+        #expect(KeychainSecretStore().service == "PlayFX" + suffix)
+        #expect(KeychainTokenStore().service == "PlayFX — PSN" + suffix)
+        #expect(sc_is_app_store_build() == Edition.isAppStore)
+    }
+
     @Test func fileStoreKeepsValuesPrivate() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("playfx-secrets-\(UUID()).json")
         defer { try? FileManager.default.removeItem(at: url) }

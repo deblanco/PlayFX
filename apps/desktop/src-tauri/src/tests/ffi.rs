@@ -88,3 +88,14 @@ fn mac_core_without_session_or_renderer() {
     assert_eq!(reply(&core.discover_host("192.0.2.1", 100)), Ok(json!([])));
     core.session_stop();
 }
+
+/// StreamCore is built for this build's edition (build.rs passes the feature on), and its crash diagnostics refuse a
+/// folder that can't be made (a file in the way) without subscribing to anything.
+#[test]
+fn streamcore_matches_the_edition_and_its_crash_inbox_needs_a_folder() {
+    assert_eq!(MacCore.is_app_store_build(), crate::edition::EDITION.is_app_store());
+    let blocker = std::env::temp_dir().join(format!("playfx-ffi-{}", std::process::id()));
+    std::fs::write(&blocker, "").expect("file in the way");
+    assert!(!MacCore.start_crash_diagnostics(&blocker.join("metrickit").display().to_string()));
+    let _ = std::fs::remove_file(&blocker);
+}

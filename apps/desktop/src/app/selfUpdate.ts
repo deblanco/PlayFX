@@ -55,10 +55,6 @@ export const restartIntoUpdate = (
     ),
   )
 
-/** Whether the app is playing, from Play until it's back home: the native side installs and restarts only when not. */
-export const setPlaying = (playing: boolean): Effect.Effect<void, UpdaterError, Updater> =>
-  Effect.flatMap(Updater, (u) => u.setPlaying(playing))
-
 export const openReleasePage = (version: string): Effect.Effect<void, UpdaterError, Updater> =>
   Effect.flatMap(Updater, (u) => u.openReleasePage(version))
 

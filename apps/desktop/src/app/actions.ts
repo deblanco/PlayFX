@@ -433,6 +433,10 @@ export const buildLine = (info: Pick<AppInfo, "appVersion" | "commit" | "os">): 
 
 export const appInfo: Effect.Effect<AppInfo, CoreError, Core> = Effect.flatMap(Core, (core) => core.appInfo)
 
+/** Tells the native side whether the app is playing, from Play until it's back home (both editions). */
+export const setPlaying = (playing: boolean): Effect.Effect<void, CoreError, Core> =>
+  Effect.flatMap(Core, (core) => core.setPlaying(playing))
+
 export const diagnosticsReport = (d: Diagnostics, status: RendererStatus, settings: Settings): string =>
   [
     buildLine(d),

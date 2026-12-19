@@ -4,12 +4,10 @@
 //! tauri.conf.json before anything is installed. The plugin sits behind [`Updates`], so the commands are tested
 //! with a fake; [`PluginUpdates`] is the thin adapter over it.
 
-use std::sync::atomic::{AtomicBool, Ordering};
-
 use serde_json::{Value, json};
 use tauri::{AppHandle, Context, Emitter, Manager, Runtime, Url};
 
-use crate::{blocking, core, error_text, on_main};
+use crate::{blocking, core, error_text, is_loopback, on_main};
 
 /// Points the update check somewhere else (a local server, for testing a release): an https URL, or http on
 /// this Mac (127.0.0.1, localhost). The update's signature is checked all the same.
@@ -54,14 +52,11 @@ pub trait Updates: Send + Sync {
 pub struct UpdatesHandle {
     pub updates: &'static dyn Updates,
     pub endpoint: Result<Option<Url>, String>,
-    /// The UI is playing (`update_set_playing`): from Play until it's back home, including the stretches
-    /// where StreamCore holds no session (a PSN token refresh before the start, a retry, a reconnect).
-    pub playing: AtomicBool,
 }
 
 impl UpdatesHandle {
     pub fn new(updates: &'static dyn Updates, endpoint: Result<Option<Url>, String>) -> Self {
-        Self { updates, endpoint, playing: AtomicBool::new(false) }
+        Self { updates, endpoint }
     }
 }
 
@@ -79,18 +74,6 @@ pub fn endpoint_override(value: Option<&str>) -> Result<Option<Url>, String> {
         "https" => Ok(Some(url)),
         "http" if is_loopback(&url) => Ok(Some(url)),
         _ => Err(format!("{ENDPOINT_ENV} must be an https URL, or http on this Mac (127.0.0.1)")),
-    }
-}
-
-pub(crate) fn is_loopback(url: &Url) -> bool {
-    match url.host_str() {
-        Some("localhost") => true,
-        Some(host) => host
-            .trim_start_matches('[')
-            .trim_end_matches(']')
-            .parse::<std::net::IpAddr>()
-            .is_ok_and(|ip| ip.is_loopback()),
-        None => false,
     }
 }
 
@@ -125,22 +108,15 @@ pub fn attach_updates<R: Runtime>(app: &AppHandle<R>, endpoint: Option<&str>) {
     app.manage(UpdatesHandle::new(real, endpoint));
 }
 
-/// Whether a stream is running or being started: the UI says it's playing, or StreamCore holds a session. A
-/// reply that can't be read counts as streaming, so an update never lands on a stream by mistake.
+/// Whether a stream is running or being started: the UI says it's playing (`set_playing`), or StreamCore holds a
+/// session. A reply that can't be read counts as streaming, so an update never lands on a stream by mistake.
 fn streaming<R: Runtime>(app: &AppHandle<R>) -> Result<bool, String> {
-    if app.state::<UpdatesHandle>().playing.load(Ordering::SeqCst) {
+    if crate::is_playing(app) {
         return Ok(true);
     }
     let core = core(app);
     let stats = on_main(app, move || core.session_stats())?;
     Ok(serde_json::from_str::<Value>(&stats).map_or(true, |stats| stats.get("active") != Some(&Value::Bool(false))))
-}
-
-/// The UI tells whether it's playing (a stream started, starting or reconnecting), so nothing installs or
-/// restarts while StreamCore is between sessions.
-#[tauri::command]
-pub fn update_set_playing<R: Runtime>(app: AppHandle<R>, playing: bool) {
-    app.state::<UpdatesHandle>().playing.store(playing, Ordering::SeqCst);
 }
 
 /// Checks for a newer release: {"status": "upToDate" | "available" | "off", "currentVersion", "version"?}.

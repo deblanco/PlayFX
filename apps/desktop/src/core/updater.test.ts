@@ -110,19 +110,6 @@ describe("UpdaterLive", () => {
     }).pipe(Effect.provide(fake.layer))
   })
 
-  it.effect("tells the native side whether the app is playing", () => {
-    const fake = fakeBridge({ update_set_playing: Effect.succeed(null) })
-    return Effect.gen(function* () {
-      const updater = yield* Updater
-      yield* updater.setPlaying(true)
-      yield* updater.setPlaying(false)
-      expect(fake.calls).toEqual([
-        { command: "update_set_playing", args: { playing: true } },
-        { command: "update_set_playing", args: { playing: false } },
-      ])
-    }).pipe(Effect.provide(fake.layer))
-  })
-
   it.effect("doesn't install when it can't follow the progress", () => {
     const fake = fakeBridge({ update_install: Effect.succeed(null) }, new CoreError({ command: "listen:update-progress", message: "no IPC" }))
     return Effect.gen(function* () {

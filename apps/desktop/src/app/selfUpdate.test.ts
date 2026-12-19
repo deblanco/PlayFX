@@ -4,7 +4,7 @@ import { TestClock } from "effect/testing"
 import { StorageError } from "@/core/errors"
 import { KeyValueStore, memoryStore, PreferencesLive } from "@/core/preferences"
 import { UpdateDeferred, UpdaterError, type UpdateCheck } from "@/core/updater"
-import { checkLine, checkPeriodically, dismissUpdate, installUpdate, loadDismissedUpdate, restartIntoUpdate, setPlaying } from "./selfUpdate"
+import { checkLine, checkPeriodically, dismissUpdate, installUpdate, loadDismissedUpdate, restartIntoUpdate } from "./selfUpdate"
 import { fakeUpdater } from "./testing"
 
 const upToDate: UpdateCheck = { status: "upToDate", currentVersion: "0.2.4" }
@@ -83,16 +83,6 @@ describe("restartIntoUpdate", () => {
       expect(error).toEqual(new UpdateDeferred({ message: "Finish playing to update" }))
       expect(restarting).toBe(false)
       expect(updater.calls.restarts).toBe(0)
-    }),
-  )
-})
-
-describe("setPlaying", () => {
-  it.effect("tells the updater", () =>
-    Effect.gen(function* () {
-      const updater = fakeUpdater()
-      yield* setPlaying(true).pipe(Effect.provide(updater.layer))
-      expect(updater.calls.playing).toEqual([true])
     }),
   )
 })
