@@ -3,7 +3,8 @@
 #
 # Speed: the checks run as parallel jobs, each only when a file it depends on changed (the `changes` job decides;
 # a skipped job counts as passed, and workflow_dispatch runs everything). Rust keeps its dependencies cached.
-# SwiftPM rebuilds from file dates, which every checkout renews, so its build folders aren't cached.
+# SwiftPM rebuilds from file dates, which every checkout renews, so its build folders aren't cached. The Swift
+# tests run one at a time (see the protocol job).
 name: CI
 
 on:
@@ -67,14 +68,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # One test at a time: some tests still depend on timing under parallel load (PLAN.md, "Faster CI"), and the
+      # log then names a test that fails or crashes.
       - name: PlayFXProtocol tests and coverage
-        id: tests
-        run: packages/playfxprotocol/scripts/coverage.sh
-
-      # Parallel tests don't say which test crashed the run. This only names it: the job has already failed.
-      - name: Name the failing test (one at a time; the job stays failed)
-        if: failure() && steps.tests.outcome == 'failure'
-        run: packages/playfxprotocol/scripts/test.sh --no-parallel
+        run: packages/playfxprotocol/scripts/coverage.sh --no-parallel
 
       - name: Crash reports
         if: failure()
@@ -88,14 +85,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # One test at a time: some tests still depend on timing under parallel load (PLAN.md, "Faster CI"), and the
+      # log then names a test that fails or crashes.
       - name: Swift tests and coverage
-        id: tests
-        run: packages/streamcore/scripts/coverage.sh
-
-      # Parallel tests don't say which test crashed the run. This only names it: the job has already failed.
-      - name: Name the failing test (one at a time; the job stays failed)
-        if: failure() && steps.tests.outcome == 'failure'
-        run: packages/streamcore/scripts/test.sh --no-parallel
+        run: packages/streamcore/scripts/coverage.sh --no-parallel
 
       - name: Crash reports
         if: failure()

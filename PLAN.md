@@ -3,8 +3,8 @@
 Roadmap and gap list for **PlayFX** — a macOS PS5 (and PS4) Remote Play client.
 Status legend: ✅ done · 🔶 partial · ❌ not started.
 
-Last updated 2026-12-19, after **faster CI**: parallel jobs that run only for what a push changed, parallel Swift
-tests, Rust dependencies cached. Before that, **version 0.3.1**: the two fixes below for 0.3.0 users (a console that sends an odd
+Last updated 2026-12-19, after **faster CI**: parallel jobs that run only for what a push changed, Rust
+dependencies cached; the Swift tests stay one at a time until 11 timing-sensitive tests are fixed. Before that, **version 0.3.1**: the two fixes below for 0.3.0 users (a console that sends an odd
 session ID, Play right after pairing through PSN), in the GitHub release and the App Store build. Before that, **a session ID that doesn't fit its layout** (issue #10): PlayFXProtocol makes one
 up and goes on, as libchiaki did, instead of ending the session (PlayFXProtocol 914 tests). Before that, **review fixes for the iOS support** (rebased on main): ML's "no factor fits a
 larger screen" reads as `streamTooLarge`; `LocalSubnet` ignores cellular and VPN interfaces; iOS restarts the sound
@@ -1510,16 +1510,25 @@ submodule and links StreamCore directly (no C bridge). StreamCore builds for iOS
   first measured here (72% lines): the app's entry point moved to `main.rs` (a thin adapter), every
   command is now exercised through IPC with the UI's argument names and with missing arguments, and the
   safe StreamCore calls are smoke-tested for real.
-  - 🔶 Faster CI (2026-12-19): one `check` job ran everything in a row, about 20 minutes a push (PlayFXProtocol 7
+  - ✅ Faster CI (2026-12-19): one `check` job ran everything in a row, about 20 minutes a push (PlayFXProtocol 7
     min, of which 5 running the tests one at a time; StreamCore 4; Rust 7; TypeScript 1), with nothing cached. Now
     a `changes` job (dorny/paths-filter) picks what a push touched and the checks run as parallel jobs: `protocol`,
     `streamcore`, `web` (on Linux: tsc, ESLint and vitest need no Mac), `rust` and `appstore`; a push that touches
-    only docs or PLAN.md runs none of them (a skipped job counts as passed; `workflow_dispatch` runs all). The Swift
-    tests run in parallel; when they fail, a further step runs them one at a time only to name the failing test
-    (the job stays failed), then prints any crash report (`scripts/ci-crash-reports.sh`). Rust keeps its
+    only docs or PLAN.md runs none of them (a skipped job counts as passed; `workflow_dispatch` runs all). After a
+    Swift failure, `scripts/ci-crash-reports.sh` prints any crash report. Rust keeps its
     dependencies cached (Swatinem/rust-cache, one cache per edition); SwiftPM's build folders aren't cached,
     since every checkout renews the file dates SwiftPM rebuilds from. The repo is public, so GitHub's macOS runners
-    bill nothing either way (the run timing API: 0 billable ms). Left: the time it takes now, measured.
+    bill nothing either way (the run timing API: 0 billable ms). Measured on the first run (all jobs, since the
+    workflow changed): StreamCore 3 min, web 1, Rust 6, App Store 6.5, against 20 for the old job.
+    The Swift tests still run one at a time: run in parallel they failed. On CI, 10 PlayFXProtocol tests that time
+    wall-clock waits under load (`asyncDiscoveryStopsPromptlyWhenCancelled`, under 3 s, took 7.9;
+    `deadlineDoesNotWaitForABodyThatIgnoresCancellation`; `pingsAtTheIntervalAndSurvivesWhilePongsCome`;
+    `cancellingEndsTheCallInProgressAndEveryLaterOne`; `aChannelOnARealSocketDiesWhenPongsStopAndLivesWhenTheyCome`;
+    `theBackgroundResponderIsBoundedAndStopsOnLeave`; `theCtrlLinkDeliversTheHeaderThenEachFrameThenTheEnd`; and
+    others in DiscoveryTests, PSNReviewTests, PSNPushChannelTests, PSNPunchSignalingTests, InternetUnitTests);
+    locally, with every core busy, StreamCore's `theControllerStateReachesTheConsole` failed 3 times in 11 parallel
+    runs. Left: make those wait on the event or an injected clock (CLAUDE.md), then run the Swift tests in parallel
+    (PlayFXProtocol's tests would go from about 5 minutes to 2).
 - ✅ **Reproducibility**: no Homebrew dependencies: libopus is vendored in StreamCore (`Sources/CLibopus`, with
   the release tarball's checksum) and compiled with the package (2026-11-24); libchiaki, `build-chiaki.sh` and
   `vendor/` are gone (2026-11-24).
