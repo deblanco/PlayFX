@@ -20,7 +20,7 @@ use tauri::{AppHandle, Manager, Runtime, Url};
 use crate::{blocking, error_text};
 
 /// Where reports go: the reports Worker (its code is private, in the playfx-reports repo).
-pub const REPORTS_URL: &str = "https://playfx-reports.dblancoparla.workers.dev/v1/reports";
+pub const REPORTS_URL: &str = "https://playfx-reports.blankhexadecimal.com/v1/reports";
 
 /// Points the reports somewhere else (`wrangler dev`, for testing): an https URL, or http on this Mac.
 pub const ENDPOINT_ENV: &str = "PLAYFX_REPORTS_ENDPOINT";

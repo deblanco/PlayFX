@@ -3,7 +3,8 @@
 Roadmap and gap list for **PlayFX** — a macOS PS5 (and PS4) Remote Play client.
 Status legend: ✅ done · 🔶 partial · ❌ not started.
 
-Last updated 2026-12-18, after **CI made deterministic**: 13 of the last 30 CI runs had failed, always in a Swift test
+Last updated 2026-12-19, after **the reports Worker on its own host name**: the app sends to
+`playfx-reports.blankhexadecimal.com`, and the Worker's workers.dev address is off. Before that, **CI made deterministic**: 13 of the last 30 CI runs had failed, always in a Swift test
 that passed on a re-run. All 27 tests that failed only sometimes (in CI's history or under load) now wait on the
 event or on a clock the test moves, instead of on wall time; each passed 30 to 50 runs in a row with every core busy.
 Three were real bugs: a start that had committed could be reported as failed when a send failed right after it; a
@@ -1913,7 +1914,9 @@ and the network console round.
 12. **Anonymous reports, end to end** (built 2026-12-18): set the Discord webhook (`bunx wrangler secret put
    DISCORD_WEBHOOK_URL` in playfx-reports); with a dev build, Send report… reaches the channel; then a real crash
    (`kill -SEGV` on a release build) is offered at the next launch, sent, posted and symbolicated with
-   `scripts/reports.sh symbolicate`. Also a look at the Diagnostics switch and dialogs in the app. *(P1)*
+   `scripts/reports.sh symbolicate`. Also a look at the Diagnostics switch and dialogs in the app. The webhook is
+   set and the address is `playfx-reports.blankhexadecimal.com` (2026-12-19; workers.dev off): one test report of
+   each kind reached the channel. *(P1)*
 13. **CI green on every push** (made deterministic 2026-12-18): watch each run after a push; any test that fails
    only sometimes is found and fixed at its cause before new work. *(P0, mandatory)*
 14. **App Store submission of the iPhone and iPad app**: ~~the site's Support, Privacy policy and Terms of use pages~~
