@@ -3,7 +3,8 @@
 Roadmap and gap list for **PlayFX** — a macOS PS5 (and PS4) Remote Play client.
 Status legend: ✅ done · 🔶 partial · ❌ not started.
 
-Last updated 2026-12-19, after **version 0.3.0**: the first release on PlayFXProtocol, with internet play,
+Last updated 2026-12-19, after **the README's frame-generation engines**: VideoToolbox, RIFE and MetalFX side by
+side (what each runs on, images per frame, cost, delay, picture) and which to use. Before that, **version 0.3.0**: the first release on PlayFXProtocol, with internet play,
 the reports and the rest since 0.2.4. Before that, **the reports Worker on its own host name**: the app sends to
 `playfx-reports.blankhexadecimal.com`, and the Worker's workers.dev address is off. Before that, **CI made deterministic**: 13 of the last 30 CI runs had failed, always in a Swift test
 that passed on a re-run. All 27 tests that failed only sometimes (in CI's history or under load) now wait on the

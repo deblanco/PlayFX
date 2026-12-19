@@ -198,26 +198,45 @@ synthetic HDR frames.
 - **Frame interpolation** (on by default) makes images between the game's own frames, one for each
   screen refresh, so a 30 fps game fills a 60 Hz screen (and a 120 Hz one), even when it comes in a 60 fps
   stream: the frames the console repeats are left out first. It runs when the screen refreshes at least
-  1.2× as often as the game. The images come from VideoToolbox frame interpolation on the Neural
-  Engine (MetalFX's frame interpolator for HDR streams), on their own queue, so a refresh never waits for one. It
-  works at a smaller size when the stream's own is too slow, blends still areas (HUDs, subtitles) back
-  from the real frames, and skips scene cuts.
-- **Interpolation engine** (Settings → Picture): VideoToolbox (the default) or **RIFE**, a neural network
-  (Practical-RIFE 4.25 in Core ML on the GPU) with sharper in-between images, one per frame. It's heavy: on
-  older or less powerful Macs it adds delay and makes its images at a lower resolution, and when it still
-  can't keep up, PlayFX switches back to VideoToolbox and says why. Best for 30 fps games on a recent Pro or
-  Max chip. HDR streams keep MetalFX.
-- Measured on a 30 fps clip with jitter: 57–59 images shown a second. The cost is latency: the display
-  runs about 40–45 ms behind the stream clock, because an in-between image can't exist before the next
-  real frame. For fast games, 60 fps without interpolation feels more responsive.
+  1.2× as often as the game, on its own queue, so a refresh never waits for an image. It blends still areas
+  (HUDs, subtitles) back from the real frames and skips scene cuts.
+- **The cost is delay.** An in-between image can't exist before the next real frame, so the picture runs
+  about 35–45 ms behind the stream clock at 30 fps. For fast games, 60 fps without interpolation feels more
+  responsive. Measured on a 30 fps clip with jitter: 57–59 images shown a second on a 60 Hz screen.
+
+### Frame generation: three engines
+
+PlayFX makes the in-between images in one of three ways. HDR streams always use MetalFX; for SDR streams,
+Settings → Picture → **Interpolation engine** picks VideoToolbox (the default) or RIFE, live.
+
+| | **VideoToolbox** (SDR, default) | **RIFE** (SDR, a choice) | **MetalFX** (HDR) |
+|---|---|---|---|
+| What it is | Apple's low-latency frame interpolation | Practical-RIFE 4.25, an open (MIT) neural network, in Core ML | Apple's MetalFX frame interpolator, finding the motion itself |
+| Runs on | The Neural Engine: the GPU stays free for upscaling | The GPU | The GPU |
+| Images per real frame | Up to 3 (¼ ½ ¾): a 30 fps game fills 120 Hz | 1 (½): a 30 fps game shows at 60 | 1 (½) |
+| Size it works at | The stream's own, else 1280×720 or 960×544 | The stream's own, 720p or 540p, stepping down as needed | The stream's own |
+| Cost per image (M2 Pro) | 6–7 ms at 720p, 15 ms at 1080p | 22 ms at 540p, 31 ms at 720p, 64 ms at 1080p | About 8 ms of GPU at 1080p |
+| Display delay at 30 fps (M2 Pro) | 35–42 ms | 43–45 ms | — |
+| Picture | Good in motion; still areas blended back from the real frames | The sharpest at the same size: on GTA VI footage at 720p it beat VideoToolbox on every measure | Close to VideoToolbox in motion |
+
+**Which to use:**
+- **VideoToolbox** for most games. It's the cheapest, adds the least delay and fills high-refresh screens.
+- **RIFE** for 30 fps games on a fast Mac (a recent Pro, Max or Ultra chip). A slower GPU makes it work at a
+  smaller size: on an M2 Pro it settles at 540p, where VideoToolbox runs at 720p or 1080p, so there the screen
+  shows little of its lead. A 60 fps game leaves 12.5 ms per image, too little for RIFE on most Macs.
+  **It falls back by itself:** if 8 of the last 12 images still miss their time at the smallest size,
+  VideoToolbox takes over, and Settings and the stats line say why ("RIFE too slow: 22 ms"). Picking
+  VideoToolbox and then RIFE again gives it another try.
+- **MetalFX** needs no choice: VideoToolbox takes 8-bit frames only, so HDR streams use MetalFX's
+  interpolator, fed the 10-bit picture, one image per pair.
+
+All three need macOS 26 (frame interpolation is off on older systems). How it works, the research behind it
+and every measurement: [docs/FRAME_INTERPOLATION.md](docs/FRAME_INTERPOLATION.md).
 
 https://github.com/user-attachments/assets/57e172e1-493f-43f3-b7ef-972b60131292
 
 *VideoToolbox (left) and RIFE (right) making in-between images from the same 30 real frames a second, drawn
 offline at ×4 for the comparison (in the app RIFE makes one image per frame); 1440p, 120 fps.*
-
-How it works, the research behind it and every measurement:
-[docs/FRAME_INTERPOLATION.md](docs/FRAME_INTERPOLATION.md).
 
 ### Measuring it
 
