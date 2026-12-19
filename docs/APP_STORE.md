@@ -75,6 +75,9 @@ CI runs the store edition in its own job, `appstore`: clippy and Rust coverage w
 
 For the team BLANK HEXADECIMAL SL (`K579SJ8947`), at [developer.apple.com/account](https://developer.apple.com/account).
 
+Done on 2026-12-19 through the API (`asc certificates create`, `asc profiles create`); these are the steps for doing
+it again by hand, for instance when the certificates expire (December 2027).
+
 1. **Certificates.** In Xcode › Settings › Accounts › (the team) › Manage Certificates › +, create an **Apple
    Distribution** certificate (signs the app) and a **Mac Installer Distribution** certificate (signs the `.pkg`).
    Both land in the login keychain. Export each, with its private key, as a `.p12` and keep it in the password

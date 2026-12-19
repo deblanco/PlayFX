@@ -36,3 +36,6 @@ ios/Pods/
 
 # Dev E2E credential seed (private)
 apps/desktop/src/app/dev-seed.local.json
+
+# asc (App Store Connect CLI) review plans and caches
+.asc/

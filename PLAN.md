@@ -3,7 +3,8 @@
 Roadmap and gap list for **PlayFX** — a macOS PS5 (and PS4) Remote Play client.
 Status legend: ✅ done · 🔶 partial · ❌ not started.
 
-Last updated 2026-12-19, after **two editions, GitHub and the Mac App Store**: one code base, the edition picked at
+Last updated 2026-12-19, after **the Mac App Store listing**: set up in App Store Connect with `asc`, and the
+first store build (0.3.0) uploaded; the listing's own notes are private. Before that, **two editions, GitHub and the Mac App Store**: one code base, the edition picked at
 build time by a Cargo feature (`appstore`); the store edition is sandboxed, without the updater or Steady Wi-Fi,
 with crash reports from MetricKit, and `scripts/release-appstore.sh` builds, checks and uploads it (see P4, "Two
 editions"; TS 480 tests; Rust 138 (GitHub) and 120 (store), 93.9% and 94.0% lines; StreamCore 573 and 564 in the
@@ -1511,6 +1512,11 @@ in a normal tab). StreamCore keeps its iOS target in `Package.swift`, but nothin
     flags on it); a look at the store window with the screen unlocked; the hardware round in the sandbox
     (DualSense haptics over USB and Bluetooth, the microphone, pairing into the store keychain items); the
     export compliance answer (`ITSAppUsesNonExemptEncryption`); the listing's own steps (kept in private notes).
+  - ✅ The listing (2026-12-19): set up in App Store Connect with `asc`, the distribution certificates and the
+    profile made through the API, and the first store build (0.3.0) uploaded with `release-appstore.sh`. The
+    listing's texts, status and remaining steps are kept in private notes, not in this public repo. Seen on the
+    way: a home-network stream dropped right after connecting (PSN worked), and the main thread spends most of
+    its time in `nextDrawable` (in 0.3.0 too); both still to look into.
 
 ---
 
