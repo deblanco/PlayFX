@@ -109,6 +109,7 @@ import Testing
             var watching = 0
             var restarts = 0
             var status = noErr
+            var retries: [() -> Void] = []
         }
         let fake = Fake()
         var devices = OutputDevices(systemDefault: { 1 }, watchDefault: { _ in {} }, setDevice: { _, _ in noErr })
@@ -118,6 +119,11 @@ import Testing
             return { fake.watching -= 1 }
         }
         devices.restart = { _ in fake.restarts += 1; return fake.status }
+        devices.later = { delay, work in
+            #expect(delay == AudioPlayer.restartRetryDelay)
+            fake.retries.append(work)
+        }
+        func retry() { fake.retries.removeFirst()() }
         var player: AudioPlayer? = AudioPlayer(devices: devices)
         #expect(fake.watching == 1)
         fake.changed?() // not playing yet: nothing to restart
@@ -125,12 +131,26 @@ import Testing
         player?.configure(channels: 2, sampleRate: 48000)
         fake.changed?()
         #expect(fake.restarts == 1)
-        fake.status = -1 // the device is still switching: logged, and the next change tries again
+        #expect(fake.retries.isEmpty)
+
+        fake.status = -1 // the headset is still switching: tried again a moment later
         fake.changed?()
-        #expect(fake.restarts == 2)
+        #expect(fake.restarts == 2 && fake.retries.count == 1)
+        retry()
+        fake.status = noErr
+        retry() // it's done switching: playing again, no more tries
+        #expect(fake.restarts == 4 && fake.retries.isEmpty)
+
+        fake.status = -1 // it never comes back: given up after a few tries
+        fake.changed?()
+        while !fake.retries.isEmpty { retry() }
+        #expect(fake.restarts == 4 + AudioPlayer.restartAttempts)
+
+        fake.changed?()
         player?.stop()
-        fake.changed?() // stopped: left alone
-        #expect(fake.restarts == 2)
+        retry() // stopped before the retry came: left alone
+        fake.changed?()
+        #expect(fake.restarts == 5 + AudioPlayer.restartAttempts)
         player = nil
         #expect(player == nil && fake.watching == 0)
     }

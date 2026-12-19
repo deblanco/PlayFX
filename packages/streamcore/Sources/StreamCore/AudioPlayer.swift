@@ -42,16 +42,23 @@ public final class AudioPlayer {
         Log.info(.session, "Sound output: following the system default to its new device")
     }
 
+    /// Restarts that fail (a Bluetooth headset still switching modes) are tried again this often, this many times.
+    static let restartRetryDelay: TimeInterval = 0.25
+    static let restartAttempts = 8
+
     /// macOS stopped the engine because its device's format changed: a Bluetooth headset switching to its
-    /// headset mode as the microphone opens, or an aggregate of the mic and the output changing its rate. Left
-    /// alone the stream stays silent until it restarts (issue #11).
-    private func engineReconfigured() {
+    /// headset mode as the microphone opens, or another output whose format changes then. Left alone the stream
+    /// stays silent until it restarts (issue #11). A failed restart is tried again a few times, as no further
+    /// notice may come.
+    private func engineReconfigured(attempt: Int = 1) {
         control.lock()
         defer { control.unlock() }
         guard source != nil else { return }
         let status = devices.restart(engine)
         if status == noErr {
             Log.info(.session, "Sound output: restarted after the device's format changed")
+        } else if attempt < Self.restartAttempts {
+            devices.later(Self.restartRetryDelay) { [weak self] in self?.engineReconfigured(attempt: attempt + 1) }
         } else {
             Log.warning(.session, "Sound output couldn't restart after the device's format changed (\(status))")
         }
@@ -156,10 +163,16 @@ struct OutputDevices {
     /// Points the engine's output unit at `device`, pausing the engine around it.
     let setDevice: (_ engine: AVAudioEngine, _ device: AudioDeviceID) -> OSStatus
     /// Calls `changed` whenever `engine`'s configuration changes (macOS then stops it), until the returned function
-    /// is called.
+    /// is called. Never on the notice's own queue: AVAudioEngine can deadlock when it's restarted or freed there.
     var watchEngine: (_ engine: AVAudioEngine, _ changed: @escaping () -> Void) -> () -> Void = { _, _ in {} }
     /// Starts `engine` again after a configuration change, on its device's new format.
     var restart: (_ engine: AVAudioEngine) -> OSStatus = { _ in noErr }
+    /// Runs `work` after `delay` seconds, on the queue `watchEngine` calls back on.
+    var later: (_ delay: TimeInterval, _ work: @escaping () -> Void) -> Void = { delay, work in
+        engineEvents.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+    /// Where engine changes are handled, off AVAudioEngine's own queue.
+    static let engineEvents = DispatchQueue(label: "playfx.audio.engine-events")
 
     #if os(macOS)
     static let coreAudio = OutputDevices(
@@ -192,13 +205,17 @@ struct OutputDevices {
         },
         watchEngine: { engine, changed in
             let center = NotificationCenter.default
-            let observer = center.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { _ in changed() }
+            let observer = center.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { _ in
+                engineEvents.async(execute: changed)
+            }
             return { center.removeObserver(observer) }
         },
         restart: { engine in
             guard !engine.isRunning else { return noErr }
             // The mixer's link to the output still has the old hardware format: take the new one.
-            engine.connect(engine.mainMixerNode, to: engine.outputNode, format: nil)
+            let hardware = engine.outputNode.outputFormat(forBus: 0)
+            engine.connect(engine.mainMixerNode, to: engine.outputNode,
+                           format: hardware.sampleRate > 0 && hardware.channelCount > 0 ? hardware : nil)
             do { try engine.start() } catch { return OSStatus((error as NSError).code) }
             return noErr
         })

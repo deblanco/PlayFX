@@ -3,7 +3,10 @@
 Roadmap and gap list for **PlayFX** — a macOS PS5 (and PS4) Remote Play client.
 Status legend: ✅ done · 🔶 partial · ❌ not started.
 
-Last updated 2026-12-19, after **the game sound kept when the mic opens** (issue #11): turning the mic on with
+Last updated 2026-12-19, after **the review fixes for the game sound kept when the mic opens**: the restart runs off
+AVAudioEngine's notification queue (restarting or freeing the engine there can deadlock), takes the output's new
+hardware format explicitly, and a failed restart is tried again 8 times, 0.25 s apart. Before that, **the game sound
+kept when the mic opens** (issue #11): turning the mic on with
 Bluetooth headphones, an HDMI screen or wired earphones changed the output device's format, and macOS stopped the
 sound engine for good; `AudioPlayer` now starts it again on the device's new format (StreamCore 578 tests, 89.9% lines in VM mode).
 Before that, **help on the site**: `help/` is built from docs/HELP.md, with search, contents that
@@ -703,7 +706,8 @@ Work items:
   headset drops to its 16 kHz headset mode; the log showed "Microphone on (16000 Hz)"), and macOS then stops the
   output's `AVAudioEngine` and posts `AVAudioEngineConfigurationChange`, which only the iOS build listened for.
   `AudioPlayer` now restarts the engine on that notice while playing, relinking the mixer to the output's new
-  format. Reproduced on the Mac by changing the speakers' sample rate under a playing stream: before, the engine
+  hardware format, on its own queue (AVAudioEngine can deadlock when restarted or freed on the notice's queue);
+  a restart that fails while a headset is still switching is tried again 8 times, 0.25 s apart. Reproduced on the Mac by changing the speakers' sample rate under a playing stream: before, the engine
   stayed stopped even when the rate went back; after, the real `AudioPlayer` logged "restarted" for both changes
   (a throwaway test; the speakers left at 48 kHz). Unit test with a stand-in for CoreAudio. Left: the mic with
   Bluetooth headphones on a console (section 4, 7e).
