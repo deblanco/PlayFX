@@ -1,4 +1,5 @@
-// The site's behaviour: the app's ribbon backdrop, the feature tabs, and the latest release's download link.
+// The home page's behaviour: the app's ribbon backdrop, the videos, the feature tabs, and the latest release's
+// download link.
 
 const shader = `
 precision highp float;
@@ -175,6 +176,40 @@ const comparison = (frame, range, view, hint) => {
   show(50)
 }
 
+// The videos play while they're on screen, unless the visitor asked for less motion or paused one. The opening
+// video has its own pause button (it plays without controls, like a stream); the other has the browser's.
+const playWhileVisible = (video, toggle) => {
+  const still = window.matchMedia("(prefers-reduced-motion: reduce)")
+  let paused = still.matches
+  const show = () => {
+    if (!toggle) return
+    toggle.setAttribute("aria-pressed", String(video.paused))
+    toggle.setAttribute("aria-label", video.paused ? "Play the video" : "Pause the video")
+  }
+  video.addEventListener("play", show)
+  video.addEventListener("pause", show)
+  // A pause the visitor makes (not the one this code makes when the video scrolls away) keeps it paused. The pause
+  // event comes a moment after pause(), so the flag is cleared there.
+  let leaving = false
+  video.addEventListener("pause", () => {
+    if (leaving) leaving = false
+    else paused = true
+  })
+  video.addEventListener("play", () => { paused = false })
+  toggle?.addEventListener("click", () => {
+    if (video.paused) video.play().catch(() => {})
+    else video.pause()
+  })
+  new IntersectionObserver(([entry]) => {
+    if (entry.isIntersecting && !paused) video.play().catch(() => {})
+    else if (!entry.isIntersecting && !video.paused) {
+      leaving = true
+      video.pause()
+    }
+  }, { threshold: 0.4 }).observe(video)
+  show()
+}
+
 // The download button goes straight to the latest DMG once GitHub says which it is; until then (or without
 // the network), to the latest release's page.
 const latestRelease = async (link, version) => {
@@ -195,3 +230,5 @@ tabs(document.querySelector('[role="tablist"]'))
 comparison(document.getElementById("compare"), document.getElementById("compare-range"),
   document.getElementById("view"), document.getElementById("view-hint"))
 latestRelease(document.getElementById("download"), document.getElementById("version"))
+playWhileVisible(document.getElementById("modes"), document.getElementById("modes-toggle"))
+playWhileVisible(document.getElementById("frames"))

@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Privacy policy: PlayFX</title>
+    <meta name="description" content="What PlayFX keeps, what it sends and to whom, on Mac, iPad and iPhone." />
+    <meta name="theme-color" content="#03061a" />
+    <link rel="icon" type="image/png" href="../../desktop/src-tauri/icons/128x128@2x.png" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <!--
+    The Privacy Policy URL in App Store Connect, and the page the apps link to. Every claim here is checked against
+    the code: the Keychain and settings stores (StreamCore, the iOS app's Library.swift), the hosts the apps talk to
+    (PSN in PlayFXProtocol, the STUN table in Internet/Stun.swift, UPnP in Internet/InternetPlay.swift, GitHub in the
+    desktop updater) and the reports Worker (private deblanco/playfx-reports). A claim the code stops honouring is
+    worse than none: change this page, and its date, with the code.
+  -->
+  <body class="min-h-svh bg-[radial-gradient(ellipse_90%_45%_at_50%_0%,#0b2063,transparent)] bg-no-repeat">
+    <header class="mx-auto flex max-w-[42rem] flex-wrap items-center justify-between gap-4 px-6 pt-8 pb-4">
+      <a href="../" class="inline-flex items-center gap-2.5 font-display text-2xl font-semibold">
+        <img src="../../desktop/src-tauri/icons/128x128@2x.png" width="32" height="32" alt="" class="size-8" />
+        PlayFX
+      </a>
+      <nav class="flex gap-4 text-sm text-white/65" aria-label="About PlayFX">
+        <a class="hover:text-foreground" href="../support/">Support</a>
+        <a class="text-foreground" href="./" aria-current="page">Privacy</a>
+        <a class="hover:text-foreground" href="../terms/">Terms</a>
+      </nav>
+    </header>
+
+    <main class="mx-auto max-w-[42rem] px-6 pt-10 pb-20">
+      <h1 class="font-display text-5xl leading-tight font-semibold">Privacy policy</h1>
+      <p class="mt-2 text-sm text-white/50">Last updated 19 December 2026</p>
+
+      <div class="mt-10 flex flex-col gap-4 text-[1.0625rem] leading-[1.7] text-white/80 [&_a]:text-ice [&_a]:underline [&_a]:decoration-ice/40 [&_a]:underline-offset-2 [&_a:hover]:decoration-ice [&_code]:text-[0.9em] [&_code]:text-white/90 [&_h2]:mt-6 [&_h2]:font-display [&_h2]:text-2xl [&_h2]:leading-snug [&_h2]:font-semibold [&_h2]:text-foreground [&_strong]:font-medium [&_strong]:text-foreground [&_ul]:flex [&_ul]:list-disc [&_ul]:flex-col [&_ul]:gap-2 [&_ul]:pl-5 [&_li]:marker:text-white/30">
+        <p class="text-lg text-white/90">
+          PlayFX has no account of its own, no analytics, no advertising and no tracking. What it keeps stays on your
+          device. It talks to your console, to Sony, and to the few services named below, and only to do what you
+          asked. This page covers PlayFX for Mac, iPad and iPhone, and this website.
+        </p>
+
+        <h2>What stays on your device</h2>
+        <p>
+          The pairing keys for your consoles, your PlayStation Network account ID and your PlayStation sign-in are
+          kept in the device's Keychain, where only PlayFX can read them. Your settings, picture profiles and the
+          console addresses you typed are kept in PlayFX's own storage. PlayFX also keeps a log of what happened, to
+          find out what went wrong when something does; it never contains your sign-in, pairing keys or account ID.
+        </p>
+        <p>
+          We can't see any of this. It leaves your device only if you send it to us yourself, for example the report
+          that Settings › Diagnostics › Copy diagnostics puts on the Mac's clipboard for a bug report.
+        </p>
+
+        <h2>Your PlayStation account</h2>
+        <p>
+          You sign in on Sony's own page, so PlayFX never sees your password. With that sign-in PlayFX asks
+          PlayStation Network for your account ID and the consoles on your account, pairs a PS5 without a code, and
+          sets up the connection when you play away from home. Sony handles those requests under
+          <a href="https://www.playstation.com/legal/privacy-policy/">its own privacy policy</a>.
+        </p>
+
+        <h2>Your console and your network</h2>
+        <p>
+          PlayFX looks for your console on your local network, wakes it from rest mode and streams from it. Your
+          device asks you once for permission to use the local network. The microphone is used only while you turn
+          it on in a stream, and your voice goes only to the console, for game and party chat.
+        </p>
+        <p>
+          To play away from home, PlayFX may ask your router, through UPnP, to forward a port for the stream. It
+          also asks public STUN servers run by Google (<code>stun.l.google.com</code>) and by the Moonlight project
+          (<code>stun.moonlight-stream.org</code>) what your network's public address is, so the console can reach
+          you. They see your IP address, as any server you connect to does, and nothing else. The stream itself goes
+          between your device and your console.
+        </p>
+
+        <h2>Updates</h2>
+        <p>
+          On a Mac, PlayFX asks GitHub whether there's a new version when it opens and every 6 hours while it's
+          open, and downloads it from GitHub when you choose Update. Nothing about you goes with the request. On
+          iPhone and iPad, the App Store updates PlayFX, and Apple handles that.
+        </p>
+
+        <h2>Error reports</h2>
+        <p>
+          When PlayFX crashes or hits an error, it can send us a report so we can fix it. It shows you the report
+          and asks before sending each one, unless you turn on Send reports automatically (on a Mac, in Settings › Diagnostics),
+          which is off by default; you can also send one yourself with Send report…, along with a description you
+          write. A report says what went wrong and where in PlayFX's code, which version of PlayFX and of the system
+          you have, the device model, and the last lines of the log, with your user and host names, file paths and
+          network addresses removed on your device first. What you see in the preview is exactly what's sent. It
+          carries no account, no identifier and no contact details.
+        </p>
+        <p>
+          Reports go to our server on Cloudflare, which keeps them for 30 days and posts a copy to a private Discord
+          channel where we read them. Your IP address is used only to limit how many reports one address can send in
+          a minute; it isn't stored. Because nothing in a report says whose it is, we can't find or delete one on
+          request, and that is also why it's safe to keep.
+        </p>
+
+        <h2>This website</h2>
+        <p>
+          This site is hosted on GitHub Pages, and GitHub may log the IP address of each visit under
+          <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">its
+          privacy statement</a>. The home page asks GitHub, from your browser, which version of PlayFX is the latest,
+          for its download button. The site sets no cookies and has no analytics. Its fonts and videos come from the
+          site itself.
+        </p>
+
+        <h2>When you write to us</h2>
+        <p>
+          If you email us, we use your address and what you write to answer you, and keep the conversation only as
+          long as it's useful for that. If you join the PlayFX Discord, Discord's own terms and privacy policy apply
+          there.
+        </p>
+
+        <h2>What we never do</h2>
+        <p>
+          We don't sell or share data with anyone, use advertising identifiers, track you across apps or websites, or
+          use what you do in PlayFX to train anything.
+        </p>
+
+        <h2>Children</h2>
+        <p>
+          PlayFX isn't directed at children under 13, and it collects nothing about anyone beyond what this page
+          describes, whatever their age.
+        </p>
+
+        <h2 id="your-rights" class="scroll-mt-6">Your rights, and deleting your data</h2>
+        <p>
+          You can ask us what we hold about you, and ask us to correct or delete it, by writing to the address below.
+          In practice we hold nothing that identifies you: what PlayFX keeps is on your device, and you remove it
+          there.
+        </p>
+        <ul>
+          <li>
+            <strong>On iPhone and iPad:</strong> in PlayFX, Forget each console and choose Settings › Sign out, then
+            delete the app. iOS can keep an app's Keychain items after the app is deleted, so do those first.
+          </li>
+          <li>
+            <strong>On a Mac:</strong> Forget each console and Sign out in PlayFX, then follow
+            <a href="https://github.com/deblanco/PlayFX/blob/main/docs/HELP.md#uninstall-or-start-over">Uninstall or
+            start over</a> in the help guide.
+          </li>
+        </ul>
+        <p>
+          If you are in the European Union or the United Kingdom you can also complain to a data protection authority:
+          in Spain, the <a href="https://www.aepd.es/">Agencia Española de Protección de Datos</a>, or the one where
+          you live.
+        </p>
+
+        <h2>Changes to this policy</h2>
+        <p>
+          When what PlayFX does with data changes, this page changes with it, and the date at the top says when. We
+          won't start collecting something this page says we don't without changing it first.
+        </p>
+
+        <h2>Who we are</h2>
+        <p>
+          PlayFX is made by BLANK HEXADECIMAL, S.L., Calle Illescas 46, piso 11, puerta 1, 28024 Madrid, Spain, the
+          data controller for the purposes of data protection law. Write to
+          <a href="mailto:hola@blankhexadecimal.com">hola@blankhexadecimal.com</a>.
+        </p>
+      </div>
+    </main>
+
+    <footer class="mx-auto max-w-[42rem] border-t border-white/10 px-6 pt-6 pb-10 text-xs text-balance text-white/45">
+      © 2026 BLANK HEXADECIMAL, S.L. PlayFX is an independent project, not affiliated with or endorsed by Sony
+      Interactive Entertainment. PlayStation, PS5, PS4 and DualSense are trademarks of their owners.
+    </footer>
+  </body>
+</html>

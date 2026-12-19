@@ -3,7 +3,7 @@
 Roadmap and gap list for **PlayFX** — a macOS PS5 (and PS4) Remote Play client.
 Status legend: ✅ done · 🔶 partial · ❌ not started.
 
-Last updated 2026-12-18, after **the Discord community link**: the README, the help page and a **Discord**
+Last updated 2026-12-18, after **the site for Mac, iPad and iPhone, with the App Store pages**: the home page scrolls now, opening on the picture-modes video, then VideoToolbox vs RIFE, the Split view with the features, and what each device adds; `support/`, `privacy/` and `terms/` are the URLs for App Store Connect (no test counts changed). Before that, **the Discord community link**: the README, the help page and a **Discord**
 button in Settings › Diagnostics point at the PlayFX Discord (TS 437 tests, Rust 74). Before that, 2026-12-17,
 **the comparison videos in the README**: the modes video (at the top, in place
 of the screenshot) and VideoToolbox vs RIFE, as 1440p120 H.264 (about 92 MB each, from 4K120 masters of 500 and
@@ -1282,6 +1282,23 @@ in a normal tab). StreamCore keeps its iOS target in `Package.swift`, but nothin
   moving it. The two halves of that image weren't framed alike (the enhanced one 2% wider, shifted 10×22 px), so
   the original is resampled onto the enhanced one's frame (edge correlation 0.85) and both cropped to what they
   share; the enhanced side is untouched. Two columns from 1280 px wide; one screen down to 1024×768.
+- ✅ **The site for Mac, iPad and iPhone, and the App Store pages** (2026-12-18, asked for: the latest videos,
+  the iOS and iPadOS app, and a privacy policy and the rest App Store Connect needs, contact hola@blankhexadecimal.com,
+  modelled on Loxa's pages). The home page scrolls: the picture-modes video as the opening (muted, looping, its own
+  pause button), frame generation with the VideoToolbox vs RIFE video, the Split view next to the feature tabs, and
+  Mac / iPad / iPhone with what each adds (iPhone and iPad "coming to the App Store", iOS and iPadOS 26). The
+  videos are 1080p H.264 from the 4K120 masters (modes at 60 fps, 9.2 MB; RIFE at 120 fps, 10.7 MB, so the
+  in-between images stay), with posters; they play only while on screen, never with reduced motion, and stay
+  paused once paused. Three pages share a plain reading layout: **Support** (the Support URL: contact, Discord,
+  common problems, refunds), **Privacy policy** and **Terms of use**, all naming BLANK HEXADECIMAL, S.L. (Loxa's
+  operator details) and hola@blankhexadecimal.com; the footer and copyright moved to the company too. The privacy
+  policy was written from the code: the Keychain and settings stores (StreamCore, playfx-ios `Library.swift`), PSN,
+  the STUN servers (Google's and Moonlight's) and UPnP for internet play, the Mac updater's GitHub checks, and the
+  reports Worker. The error reports section follows the Mac app's reports (asked each time unless "Send reports
+  automatically" is on, a preview of exactly what's sent, crashes and Send report… with a description; updated
+  2026-12-19 when they shipped). **Left:** checking it against the iOS app if it sends reports too, a lawyer's read of both legal pages before submission; the App Store
+  badge and link once the app is live. Checked in Chrome at 1440×900 and 390×844 (built with `vite build`, four
+  pages, relative URLs).
 - 🔶 **In-app updates through GitHub Releases** (built 2026-11-21; **not yet verified end to end**, which needs a
   release after the first one that has the updater). Tauri's updater plugin (`tauri-plugin-updater` 2.14, Rust
   only: the webview gets none of its commands) reads
@@ -1835,3 +1852,6 @@ and the network console round.
    third_party/ removed~~ (done 2026-11-24); ~~PlayFX proprietary~~ (done 2026-11-24); ~~libopus built from source,
    no Homebrew~~ (done 2026-11-24); next, the parity round in
    the app on the console, and the provenance and risk page. *(P4)*
+12. **App Store submission of the iPhone and iPad app**: ~~the site's Support, Privacy policy and Terms of use pages~~
+   (done 2026-12-18); left: a lawyer's read of the legal pages, the privacy policy's error reports section checked
+   against the iOS app if it sends reports, and the App Store badge on the site once the app is live. *(P4)*
