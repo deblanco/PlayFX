@@ -87,6 +87,9 @@ final class MLSuperResolution {
     /// Cuts the tiles out and puts them back together (frames that go through whole need no Metal work).
     private var commandQueue: MTLCommandQueue?
     private var unsupported: Set<String> = []
+    /// The size whose last frame had no factor that fits the screen though the screen is larger (1080p ×1.5 on a
+    /// 2732×1537 iPad picture): reported like a size the model doesn't take, not as "no upscale needed".
+    private var overshoots: String?
     /// Sizes (with factor) that were upscaled in this run, and fresh processors' errors at ones that never were.
     private var sizes = ProcessorSizes()
     private var timestamp: Int64 = 0
@@ -109,8 +112,12 @@ final class MLSuperResolution {
 
     deinit { end() }
 
-    /// Whether the model refused frames of this size before (it never runs on them).
-    func refuses(width: Int, height: Int) -> Bool { unsupported.contains("\(width)x\(height)") }
+    /// Whether the model refused frames of this size before (it never runs on them), or no factor of it fits the
+    /// screen for the last one.
+    func refuses(width: Int, height: Int) -> Bool {
+        let key = "\(width)x\(height)"
+        return unsupported.contains(key) || overshoots == key
+    }
 
     /// Whether it's off for the rest of the run: its video processor kept failing.
     var hasFailed: Bool { health.isOff }
@@ -139,7 +146,11 @@ final class MLSuperResolution {
             return nil
         }
         // No factor for the current window (e.g. too small to need upscaling): skip, but try again later.
-        guard let factor = Self.scaleFactor(supported: supported, width: w, height: h, target: target) else { return nil }
+        guard let factor = Self.scaleFactor(supported: supported, width: w, height: h, target: target) else {
+            overshoots = target.width > Double(w) && target.height > Double(h) ? sizeKey : nil
+            return nil
+        }
+        overshoots = nil
         if key?.width != w || key?.height != h || key?.factor != factor {
             end()
             let proven = sizes.hasWorked(Self.configKey(w, h, factor))

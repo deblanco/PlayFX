@@ -106,11 +106,18 @@ final class MemorySecretStore: SecretStore {
 }
 
 /// Where development builds keep their file stores: ~/.config/psrp on macOS (psrp's folder); on iOS, Application
-/// Support in the app's container, since an app may only write under Documents, Library and tmp there.
+/// Support in the app's container, since an app may only write under Documents, Library and tmp there. Left out of
+/// the device's backups there (pairing keys and PSN tokens in plain JSON).
 var devStoreFolder: URL {
     #if os(macOS)
     URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".config/psrp")
     #else
-    URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support/psrp")
+    var folder = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support/psrp")
+    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
+                                             attributes: [.posixPermissions: 0o700])
+    var values = URLResourceValues()
+    values.isExcludedFromBackup = true
+    try? folder.setResourceValues(values)
+    return folder
     #endif
 }

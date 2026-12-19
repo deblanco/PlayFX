@@ -173,8 +173,27 @@ struct OutputDevices {
                                    mElement: kAudioObjectPropertyElementMain)
     }
     #else
-    /// iOS: the output follows the system's route (AVAudioSession), which the app can't point at a device.
-    static let coreAudio = OutputDevices(systemDefault: { 0 }, watchDefault: { _ in {} }, setDevice: { _, _ in noErr })
+    /// iOS: the output follows the system's route (AVAudioSession), which the app can't point at a device. The engine
+    /// stops itself on an interruption (a call, Siri) and on a route change that changes the hardware format (a
+    /// Bluetooth headset): both count as a change of the default, and "pointing" the output restarts the engine.
+    static let coreAudio = OutputDevices(
+        systemDefault: { 0 },
+        watchDefault: { changed in
+            let center = NotificationCenter.default
+            let observers = [
+                center.addObserver(forName: .AVAudioEngineConfigurationChange, object: nil, queue: nil) { _ in changed() },
+                center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: nil) { note in
+                    let type = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt).flatMap(AVAudioSession.InterruptionType.init)
+                    if type == .ended { changed() }
+                },
+            ]
+            return { observers.forEach(center.removeObserver) }
+        },
+        setDevice: { engine, _ in
+            guard !engine.isRunning else { return noErr }
+            do { try engine.start() } catch { return OSStatus((error as NSError).code) }
+            return noErr
+        })
     #endif
 }
 

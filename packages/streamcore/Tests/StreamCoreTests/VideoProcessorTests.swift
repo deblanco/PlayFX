@@ -534,6 +534,18 @@ func testHealth(grace: Double = 0.02, clock: TestClock = TestClock()) -> VideoPr
         #expect(!ml.refuses(width: 1280, height: 720) && health.failures == 2)
     }
 
+    @Test func aScreenEveryFactorOvershootsIsReportedAsRefusedNotAsNotLarger() throws {
+        guard #available(macOS 26.0, *) else { return }
+        let ml = MLSuperResolution(health: testHealth(), available: true, makeProcessor: FakeProcessors().make, model: mac)
+        let frame = try makeNV12(width: 1920, height: 1080, y: 90, cb: 128, cr: 128)
+        #expect(ml.upscale(frame, target: CGSize(width: 2732, height: 1537)) == nil) // ×1.5 is 2880×1620
+        #expect(ml.refuses(width: 1920, height: 1080))
+        #expect(ml.upscale(frame, target: CGSize(width: 1920, height: 1080)) == nil) // not larger: no upscale needed
+        #expect(!ml.refuses(width: 1920, height: 1080))
+        #expect(ml.upscale(frame, target: screen) != nil)
+        #expect(!ml.refuses(width: 1920, height: 1080))
+    }
+
     @Test func turningOffEndsEveryTilesSession() throws {
         guard #available(macOS 26.0, *) else { return }
         let health = testHealth()

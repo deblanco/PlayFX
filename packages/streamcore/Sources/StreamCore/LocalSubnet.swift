@@ -22,7 +22,8 @@ public enum LocalSubnet {
         return UInt32(bigEndian: parsed.s_addr)
     }
 
-    /// Up, non-loopback IPv4 interfaces with their netmasks.
+    /// Up, non-loopback IPv4 interfaces with their netmasks. Not point-to-point ones (cellular `pdp_ip`, VPN `utun`):
+    /// their netmask says nothing about a LAN, and a broad one would take a console at home for one nearby.
     static func activeInterfaces() -> [(address: String, netmask: String)] {
         var list: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&list) == 0, let first = list else { return [] }
@@ -36,7 +37,7 @@ public enum LocalSubnet {
         }
         return sequence(first: first, next: { $0.pointee.ifa_next }).compactMap { entry in
             let flags = Int32(entry.pointee.ifa_flags)
-            guard flags & IFF_UP != 0, flags & IFF_LOOPBACK == 0,
+            guard flags & IFF_UP != 0, flags & IFF_RUNNING != 0, flags & (IFF_LOOPBACK | IFF_POINTOPOINT) == 0,
                   let address = text(entry.pointee.ifa_addr), let mask = text(entry.pointee.ifa_netmask) else { return nil }
             return (address, mask)
         }

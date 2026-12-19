@@ -1236,10 +1236,11 @@ public struct PipelineState: Sendable, Equatable {
         case metalfx, bilinear, notLarger, unsupported, failed
     }
     public enum ML: String, Sendable {
-        /// Turned off; ran; not available; the stream's size isn't one the model takes (larger than 1080p, or
-        /// refused); the picture on screen isn't larger than the stream; an HDR (10-bit) stream; off until the
-        /// app restarts because its video processor kept failing; waiting on a frame that's been in the model for
-        /// longer than the lane's limit (frames go around it meanwhile).
+        /// Turned off; ran; not available; the stream's size isn't one the model takes (larger than 1080p,
+        /// refused, or every factor makes it larger than the screen); the picture on screen isn't larger than the
+        /// stream; an HDR (10-bit) stream; off until the app restarts because its video processor kept failing;
+        /// waiting on a frame that's been in the model for longer than the lane's limit (frames go around it
+        /// meanwhile).
         case off, on, unsupported, streamTooLarge, notLarger, hdr, failed, stalled
     }
     /// Why RIFE, picked, isn't making the SDR stream's images: it can't run on this Mac, it kept failing (until the

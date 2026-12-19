@@ -3,7 +3,9 @@
 Roadmap and gap list for **PlayFX** — a macOS PS5 (and PS4) Remote Play client.
 Status legend: ✅ done · 🔶 partial · ❌ not started.
 
-Last updated 2026-12-19, after **StreamCore builds for iOS and iPadOS** (for the separate PlayFX iOS app, which takes
+Last updated 2026-12-19, after **review fixes for the iOS support** (rebased on main): ML's "no factor fits a
+larger screen" reads as `streamTooLarge`; `LocalSubnet` ignores cellular and VPN interfaces; iOS restarts the sound
+after a call or a headset change; iOS dev stores stay out of backups (StreamCore 577 tests). Before that, **StreamCore builds for iOS and iPadOS** (for the separate PlayFX iOS app, which takes
 this repo as a submodule): the macOS-only adapters (IOKit HID, the CoreAudio HAL, `osascript`) are behind `#if os(macOS)`,
 and the hardware ML, MetalFX and presentation-time steps report unavailable in the iOS Simulator; macOS behaviour and
 the StreamCore tests are unchanged (all pass). Before that, **Play right after pairing through PSN**: a PS5 that PSN pairing just woke refuses
@@ -952,6 +954,8 @@ submodule and links StreamCore directly (no C bridge). StreamCore builds for iOS
 - *ML upscaling never overshoots the screen*: `MLSuperResolution.scaleFactor` takes the largest factor whose output
   fits the drawable, and none when no factor does (it used to fall back to the smallest). On a 12.9" iPad (2732×1537
   picture) a 1080p stream went ×1.5 to 2880×1620 and was scaled back down; now ML sits out and MetalFX enlarges it.
+  The same on macOS: a 1080p stream on a display narrower than 2880 px (1440p, most MacBook panels) gets MetalFX alone.
+  A screen larger than the stream that no factor fits reads as `streamTooLarge`, not `notLarger` ("no upscale needed").
 - *Three drawables on iOS*: with two, an iPad Pro (M1, 120 Hz) drew 30–38 times a second while streaming: GPU work
   ~3 ms a frame, ~21 ms waiting for a drawable (the compositor holds one longer). With three it shows every stream
   frame (62 fps), and ~90 draws a second without glass over the picture, where frame interpolation turns on. macOS
@@ -959,7 +963,14 @@ submodule and links StreamCore directly (no C bridge). StreamCore builds for iOS
 - *`LocalSubnet`*: whether a console's address is inside the subnet of one of this device's IPv4 interfaces. After rest
   mode a PS5 stops answering discovery for a while but PSN still lists it, so the iOS app went over the internet and
   hung ~3 min; it now wakes it on this network first when its address is local (PSN after 20 s if that fails). On the
-  iPad, play right after rest: woken locally, streaming in ~30 s.
+  iPad, play right after rest: woken locally, streaming in ~30 s. Point-to-point interfaces (cellular `pdp_ip`, VPN
+  `utun`) and ones that aren't running don't count. 🔶 Open: another network with the same subnet (a friend's
+  192.168.1.x) passes too; the wake then goes to whatever holds that address there, and play waits 20 s before PSN.
+- *Sound after an interruption on iOS*: AVAudioEngine stops on an interruption (a call, Siri) and on a route change
+  that changes the hardware format (a Bluetooth headset); `OutputDevices.coreAudio` on iOS treats the end of either as
+  a change of the default output and restarts the engine. Not yet verified on a device.
+- *Dev stores out of iOS backups*: the Application Support/psrp folder (plain-JSON pairing keys and PSN tokens) is
+  excluded from the device's backups.
 
 ### P4 — build, distribution, compliance
 
