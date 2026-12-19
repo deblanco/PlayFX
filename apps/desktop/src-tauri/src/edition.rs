@@ -30,13 +30,14 @@ impl Edition {
         }
     }
 
-    /// The players' help page: docs/HELP.md on GitHub, or the site's support page for the store edition: a store
-    /// app's own link mustn't open a page with the GitHub downloads (HELP.md's update and More help sections). The
-    /// support page is the store listing's Support URL; HELP.md, which it links to for detail, names no price.
+    /// The players' help page: docs/HELP.md as the site shows it, told which edition asked so it shows only what
+    /// applies to that one. A store app's own link mustn't open a page with the GitHub downloads: with
+    /// `edition=app-store` the page hides them (HELP.md's `<!-- edition: github -->` parts) and has no switch to
+    /// show them.
     pub fn help_url(self) -> &'static str {
         match self {
-            Edition::GitHub => "https://github.com/deblanco/PlayFX/blob/main/docs/HELP.md",
-            Edition::AppStore => "https://deblanco.github.io/PlayFX/support/",
+            Edition::GitHub => "https://deblanco.github.io/PlayFX/help/?edition=github",
+            Edition::AppStore => "https://deblanco.github.io/PlayFX/help/?edition=app-store",
         }
     }
 

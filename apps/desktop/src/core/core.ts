@@ -102,7 +102,7 @@ export class Core extends Context.Service<
     readonly setRenderParams: (params: RenderParams) => Effect.Effect<void, CoreError>
     readonly setDetailedLogs: (on: boolean) => Effect.Effect<void, CoreError>
     readonly openLogsFolder: Effect.Effect<void, CoreError>
-    /** Opens the help page (docs/HELP.md on GitHub) in the browser. */
+    /** Opens the help page (docs/HELP.md on the PlayFX site) in the browser. */
     readonly openHelp: Effect.Effect<void, CoreError>
     /** Opens the PlayFX community on Discord in the browser. */
     readonly openCommunity: Effect.Effect<void, CoreError>

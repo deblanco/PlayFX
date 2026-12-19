@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Help: PlayFX</title>
+    <meta name="description" content="Set up PlayFX, fix common problems, and learn the keyboard controls." />
+    <meta name="theme-color" content="#03061a" />
+    <link rel="icon" type="image/png" href="../../desktop/src-tauri/icons/128x128@2x.png" />
+    <link rel="stylesheet" href="/src/style.css" />
+    <script type="module" src="/src/help.js"></script>
+  </head>
+  <!--
+    The players' guide, built from docs/HELP.md by render-help.js (the <!- - help:… - -> slots). The app's Help button
+    opens it: ?edition=github or ?edition=app-store says which edition asked, and shows only what applies to it.
+    Search, the edition switch and the contents' current place are src/help.js; without JavaScript it's the whole guide.
+  -->
+  <body class="min-h-svh bg-[radial-gradient(ellipse_90%_45%_at_50%_0%,#0b2063,transparent)] bg-no-repeat">
+    <a href="#guide" class="sr-only rounded-md bg-primary px-3 py-2 text-sm text-primary-foreground focus:not-sr-only focus:absolute focus:top-3 focus:left-3 focus:z-30">Skip to the guide</a>
+
+    <header class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 pt-8 pb-4">
+      <a href="../" class="inline-flex items-center gap-2.5 font-display text-2xl font-semibold">
+        <img src="../../desktop/src-tauri/icons/128x128@2x.png" width="32" height="32" alt="" class="size-8" />
+        PlayFX
+      </a>
+      <nav class="flex gap-4 text-sm text-white/65" aria-label="About PlayFX">
+        <a class="text-foreground" href="./" aria-current="page">Help</a>
+        <a class="hover:text-foreground" href="../support/">Support</a>
+        <a class="hover:text-foreground" href="../privacy/">Privacy</a>
+        <a class="hover:text-foreground" href="../terms/">Terms</a>
+      </nav>
+    </header>
+
+    <div class="mx-auto max-w-6xl px-6 pt-8">
+      <h1 class="font-display text-5xl leading-tight font-semibold sm:text-6xl">Help</h1>
+      <div class="mt-3 max-w-2xl text-lg text-white/75 [&_p]:text-pretty">
+        <!-- help:lead -->
+      </div>
+    </div>
+
+    <!-- Stays at the top while you read: search, and which edition you have. -->
+    <div class="sticky top-0 z-20 mt-8 border-b border-white/10 bg-abyss/80 backdrop-blur-xl">
+      <div class="mx-auto flex max-w-6xl flex-col gap-3 px-6 py-4 md:flex-row md:items-center md:gap-6">
+        <label class="relative flex h-12 w-full items-center md:flex-1">
+          <span class="sr-only">Search the help</span>
+          <svg class="pointer-events-none absolute left-4 size-5 text-white/50" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <input id="help-search" type="search" autocomplete="off" spellcheck="false"
+                 placeholder="Search: pairing code, stutter, HDR, haptics…"
+                 aria-describedby="help-results"
+                 class="size-full rounded-lg border border-white/15 bg-glass pr-12 pl-12 text-base text-foreground placeholder:text-white/40 focus:border-ice/60 focus:outline-none [&::-webkit-search-cancel-button]:appearance-none" />
+          <kbd id="help-search-key" class="pointer-events-none absolute right-3 hidden rounded border border-white/20 px-1.5 text-xs text-white/50 md:block" aria-hidden="true">/</kbd>
+          <button id="help-search-clear" type="button" hidden aria-label="Clear the search"
+                  class="absolute right-2 grid size-8 place-items-center rounded-md text-white/60 hover:bg-white/10 hover:text-foreground">
+            <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+          </button>
+        </label>
+
+        <div id="edition" class="flex items-center gap-3" hidden>
+          <span id="edition-label" class="text-sm whitespace-nowrap text-white/60">Downloaded from</span>
+          <div class="flex rounded-lg border border-white/15 bg-glass p-1" role="radiogroup" aria-labelledby="edition-label">
+            <button type="button" role="radio" data-choose="github" aria-checked="true"
+                    class="rounded-md px-3 py-1.5 text-sm text-white/70 hover:text-foreground aria-checked:bg-white/15 aria-checked:text-foreground">GitHub</button>
+            <button type="button" role="radio" data-choose="app-store" aria-checked="false"
+                    class="rounded-md px-3 py-1.5 text-sm text-white/70 hover:text-foreground aria-checked:bg-white/15 aria-checked:text-foreground">App Store</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="mx-auto grid max-w-6xl grid-cols-[minmax(0,1fr)] gap-10 px-6 pt-8 pb-20 lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-14">
+      <!-- Contents: the guide's sections and questions, with where you are marked. -->
+      <nav aria-label="Contents" class="hidden lg:block">
+        <ul id="toc" class="sticky top-28 flex max-h-[calc(100svh-8rem)] flex-col gap-1 overflow-y-auto pb-6 text-sm text-white/60 [&_a]:block [&_a]:rounded-md [&_a]:px-2.5 [&_a]:py-1 [&_a]:leading-snug [&_a:hover]:text-foreground [&_a[aria-current]]:bg-white/10 [&_a[aria-current]]:text-foreground [&_ul]:mt-1 [&_ul]:mb-2 [&_ul]:ml-2.5 [&_ul]:flex [&_ul]:flex-col [&_ul]:gap-0.5 [&_ul]:border-l [&_ul]:border-white/10 [&_ul]:pl-1.5 [&_ul_a]:text-[0.8125rem] [&>li>a]:font-medium [&>li>a]:text-white/80">
+          <!-- help:toc -->
+        </ul>
+      </nav>
+
+      <main id="guide" tabindex="-1" class="min-w-0 focus:outline-none">
+        <!-- Contents on small screens, where there's no room beside the guide. -->
+        <details class="group mb-8 rounded-lg border border-white/10 bg-glass lg:hidden">
+          <summary class="flex cursor-pointer list-none items-center justify-between px-4 py-3 text-sm font-medium [&::-webkit-details-marker]:hidden">
+            Contents
+            <svg class="size-4 text-white/60 transition-transform group-open:rotate-180 motion-reduce:transition-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </summary>
+          <ul class="flex flex-col gap-1 border-t border-white/10 px-2 py-3 text-sm text-white/70 [&_a]:block [&_a]:rounded-md [&_a]:px-2.5 [&_a]:py-1.5 [&_ul]:ml-3 [&_ul]:border-l [&_ul]:border-white/10 [&_ul]:pl-1 [&_ul_a]:text-white/60 [&>li>a]:font-medium">
+            <!-- help:toc -->
+          </ul>
+        </details>
+
+        <!-- The common problems, one tap away. -->
+        <p class="mb-2 text-sm text-white/55">Most asked</p>
+        <ul id="shortcuts" class="mb-10 flex flex-wrap gap-2 text-sm [&_a]:inline-flex [&_a]:rounded-full [&_a]:border [&_a]:border-white/15 [&_a]:bg-glass [&_a]:px-3.5 [&_a]:py-1.5 [&_a]:text-white/85 [&_a:hover]:border-ice/50 [&_a:hover]:text-foreground">
+          <li><a href="#playfx-doesnt-find-my-console">Console not found</a></li>
+          <li><a href="#pairing-failed-what-does-the-message-mean">Pairing failed</a></li>
+          <li><a href="#the-stream-stutters-or-the-picture-hops">The stream stutters</a></li>
+          <li><a href="#waking-the-console-from-rest-mode">Waking from rest mode</a></li>
+          <li><a href="#keyboard-as-controller">Keyboard controls</a></li>
+          <li><a href="#dualsense-rumble-adaptive-triggers-haptics-and-the-light-bar">DualSense haptics</a></li>
+          <li><a href="#gta-vi">GTA VI settings</a></li>
+        </ul>
+
+        <p id="help-results" class="mb-6 text-sm text-white/60 empty:hidden" role="status" aria-live="polite"></p>
+
+        <div id="help-empty" hidden class="rounded-xl border border-white/10 bg-glass p-6 text-white/80">
+          <p class="font-medium text-foreground">Nothing in the guide matches that.</p>
+          <p class="mt-2">
+            Try another word, or ask on <a class="text-ice underline decoration-ice/40 underline-offset-2 hover:decoration-ice" href="https://discord.gg/yuSgts6Exx">the PlayFX Discord</a>
+            or at <a class="text-ice underline decoration-ice/40 underline-offset-2 hover:decoration-ice" href="mailto:hola@blankhexadecimal.com">hola@blankhexadecimal.com</a>.
+          </p>
+        </div>
+
+        <!-- The guide, from docs/HELP.md. -->
+        <div id="help-content"
+             class="flex flex-col gap-14 text-[1.0625rem] leading-[1.7] text-white/80
+                    [&_a]:text-ice [&_a]:underline [&_a]:decoration-ice/40 [&_a]:underline-offset-2 [&_a:hover]:decoration-ice
+                    [&_h2]:scroll-mt-28 [&_h2]:font-display [&_h2]:text-3xl [&_h2]:leading-snug [&_h2]:font-semibold [&_h2]:text-foreground sm:[&_h2]:text-4xl
+                    [&_h3]:scroll-mt-28 [&_h3]:mt-10 [&_h3]:mb-3 [&_h3]:text-xl [&_h3]:leading-snug [&_h3]:font-semibold [&_h3]:text-foreground
+                    [&_h2_a]:text-inherit [&_h2_a]:no-underline [&_h3_a]:text-inherit [&_h3_a]:no-underline [&_h2_a:hover]:text-ice [&_h3_a:hover]:text-ice
+                    [&_[data-intro]]:mt-4 [&_p]:my-3 [&_p]:max-w-[68ch] [&_ul]:my-3 [&_ol]:my-3 [&_ul]:max-w-[68ch] [&_ol]:max-w-[68ch]
+                    [&_ul]:flex [&_ul]:list-disc [&_ul]:flex-col [&_ul]:gap-2 [&_ul]:pl-5 [&_ol]:flex [&_ol]:list-decimal [&_ol]:flex-col [&_ol]:gap-2 [&_ol]:pl-5 [&_li]:marker:text-white/35
+                    [&_ul_ul]:mt-2 [&_strong]:font-medium [&_strong]:text-foreground
+                    [&_code]:rounded [&_code]:bg-white/8 [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:text-[0.875em] [&_code]:text-white/90
+                    [&_table]:my-4 [&_table]:block [&_table]:w-fit [&_table]:max-w-full [&_table]:overflow-x-auto [&_table]:rounded-lg [&_table]:border [&_table]:border-white/10 [&_table]:text-[0.9375rem]
+                    [&_th]:bg-white/5 [&_th]:px-4 [&_th]:py-2.5 [&_th]:text-left [&_th]:font-medium [&_th]:text-foreground
+                    [&_td]:border-t [&_td]:border-white/10 [&_td]:px-4 [&_td]:py-2.5 [&_td]:align-top [&_td:first-child]:whitespace-nowrap
+                    [&_kbd]:inline-grid [&_kbd]:min-w-7 [&_kbd]:place-items-center [&_kbd]:rounded-md [&_kbd]:border [&_kbd]:border-white/20 [&_kbd]:border-b-[3px] [&_kbd]:bg-white/8 [&_kbd]:px-1.5 [&_kbd]:font-sans [&_kbd]:text-sm [&_kbd]:leading-6 [&_kbd]:text-foreground
+                    [&_mark]:rounded-sm [&_mark]:bg-signal/30 [&_mark]:text-foreground">
+          <!-- help:content -->
+        </div>
+      </main>
+    </div>
+
+    <footer class="mx-auto max-w-6xl border-t border-white/10 px-6 pt-6 pb-10 text-xs text-balance text-white/45">
+      © 2026 BLANK HEXADECIMAL, S.L. PlayFX is an independent project, not affiliated with or endorsed by Sony
+      Interactive Entertainment. PlayStation, PS5, PS4 and DualSense are trademarks of their owners.
+    </footer>
+  </body>
+</html>

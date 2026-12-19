@@ -296,8 +296,8 @@ fn the_editions_name_themselves_label_the_commit_and_point_at_their_help() {
     assert_eq!((GitHub.name(), AppStore.name()), ("github", "appStore"));
     assert_eq!(GitHub.commit_label("e038cd8+changes"), "e038cd8+changes");
     assert_eq!(AppStore.commit_label("e038cd8"), "e038cd8, App Store");
-    assert_eq!(GitHub.help_url(), "https://github.com/deblanco/PlayFX/blob/main/docs/HELP.md");
-    assert_eq!(AppStore.help_url(), "https://deblanco.github.io/PlayFX/support/");
+    assert_eq!(GitHub.help_url(), "https://deblanco.github.io/PlayFX/help/?edition=github");
+    assert_eq!(AppStore.help_url(), "https://deblanco.github.io/PlayFX/help/?edition=app-store");
     assert!(AppStore.is_app_store() && !GitHub.is_app_store());
     assert_eq!(EDITION, if cfg!(feature = "appstore") { AppStore } else { GitHub });
     // Every label fits the reports Worker's 64-character limit on `commit`.

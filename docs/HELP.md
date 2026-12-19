@@ -164,9 +164,11 @@ instead, which wakes the console too.
 
 ### What is Steady Wi-Fi, and why does it ask for my password?
 
+<!-- edition: app-store -->
 Steady Wi-Fi is in the GitHub edition only. In the App Store edition, do it by hand before you play: in Control
 Center, set **AirDrop** to **No One**, and in **System Settings › General › AirDrop & Handoff**, turn **Handoff**
 off. Turn them back on when you're done.
+<!-- /edition -->
 
 AirDrop and Handoff share the Mac's Wi-Fi radio. About once a second they take it off your network for
 about 90 ms, and the stream stalls with it. **Steady Wi-Fi** (on the home screen and in Settings › Stream)
@@ -412,7 +414,7 @@ Open **Settings › Diagnostics**:
   exactly what's sent before you send it.
 - **Open logs folder** shows the log in Finder (`~/Library/Logs/dev.deblanco.playfx`; in the App Store
   edition, inside its container: see [What PlayFX stores, and where](#what-playfx-stores-and-where)).
-- **Help** opens this page (the App Store edition opens the [support page](https://deblanco.github.io/PlayFX/support/)).
+- **Help** opens this page, on [the PlayFX site](https://deblanco.github.io/PlayFX/help/).
 - **Discord** opens the PlayFX community on Discord.
 
 Report a bug or ask a question on [the PlayFX Discord](https://discord.gg/yuSgts6Exx) or at
@@ -450,10 +452,13 @@ how many reports arrive at once; it doesn't keep it.
 
 ## Updating PlayFX
 
+<!-- edition: app-store -->
 **App Store edition:** the App Store updates it, like any other app (App Store › Updates, or automatic updates
-in the App Store's settings). Everything below is about the GitHub edition.
+in the App Store's settings).
+<!-- /edition -->
 
-From version 0.2.4 on, PlayFX looks for a new version when it opens and every 6 hours while it's open. When
+<!-- edition: github -->
+**GitHub edition:** from version 0.2.4 on, PlayFX looks for a new version when it opens and every 6 hours while it's open. When
 there is one, the home screen says "PlayFX 0.2.5 is available." (with the new version's number):
 
 - **Update** downloads it, checks that it really comes from PlayFX's releases (its signature), installs it where
@@ -471,29 +476,39 @@ Applications again, replacing the old one. Your consoles, sign-in and settings a
 
 **Updating from 0.2.3 or earlier:** those versions can't update themselves. Download the latest DMG from
 [Releases](https://github.com/deblanco/PlayFX/releases/latest) once; from then on PlayFX updates itself.
+<!-- /edition -->
 
 ## Uninstall or start over
 
 - **Forget a console:** **Forget** next to it in PlayFX. The console keeps the Mac in its list of
   paired devices until you remove it there.
 - **Sign out of PSN:** **Sign out** on the home screen.
+
+<!-- edition: github -->
 - **Uninstall:** quit PlayFX and drag it from Applications to the Trash. To remove what it kept too:
   - In Keychain Access, delete the items named "PlayFX" and "PlayFX — PSN".
   - Delete `~/Library/WebKit/dev.deblanco.playfx` and `~/Library/Caches/dev.deblanco.playfx` (settings
     and profiles).
   - Delete `~/Library/Logs/dev.deblanco.playfx` (logs).
   - Delete `~/Library/Application Support/dev.deblanco.playfx` (reports waiting to be sent).
+<!-- /edition -->
+
+<!-- edition: app-store -->
 - **Uninstall the App Store edition:** quit it and delete it from Applications (or hold the icon in Launchpad
   and click ✕). To remove what it kept too:
   - In Keychain Access, delete the items named "PlayFX (com.blankhexadecimal.playfx)" and
     "PlayFX — PSN (com.blankhexadecimal.playfx)".
   - Delete `~/Library/Containers/com.blankhexadecimal.playfx` (settings, profiles, logs and reports).
+<!-- /edition -->
 
 ## More help
 
 - [README](../README.md): what PlayFX does, the picture settings in detail, building from source.
 - [Network](NETWORK.md): what makes a stream stutter on the network, and what PlayFX does about it.
 - [Frame interpolation](FRAME_INTERPOLATION.md): how it works and what was measured.
-- [Releases](https://github.com/deblanco/PlayFX/releases): the GitHub edition's versions.
 - [Discord](https://discord.gg/yuSgts6Exx): the PlayFX community, for news, questions and bug reports.
 - [Issues](https://github.com/deblanco/PlayFX/issues): bug reports and questions.
+
+<!-- edition: github -->
+- [Releases](https://github.com/deblanco/PlayFX/releases): the GitHub edition's versions.
+<!-- /edition -->

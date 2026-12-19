@@ -1,4 +1,4 @@
-# The project's site (apps/site) on GitHub Pages: https://deblanco.github.io/PlayFX/. Built and deployed when it
+# The project's site (apps/site, with the help page built from docs/HELP.md) on GitHub Pages: https://deblanco.github.io/PlayFX/. Built and deployed when it
 # changes on main, or by hand. It holds no keys: the release signing stays on the owner's Mac (scripts/release.sh).
 name: Pages
 
@@ -7,6 +7,7 @@ on:
     branches: [main]
     paths:
       - apps/site/**
+      - docs/HELP.md
       - apps/desktop/src-tauri/icons/128x128@2x.png
       - .github/workflows/pages.yml
   workflow_dispatch:

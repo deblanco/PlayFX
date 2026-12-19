@@ -32,7 +32,7 @@ both. What differs:
 | Crash reports | macOS's `.ips` files in `~/Library/Logs/DiagnosticReports` | MetricKit: macOS hands the app its crash diagnostics at the next launch; the same preview and consent |
 | Data | `~/Library/...` | Its container, `~/Library/Containers/com.blankhexadecimal.playfx/Data/Library/...` |
 | Keychain items | "PlayFX", "PlayFX — PSN" | "PlayFX (com.blankhexadecimal.playfx)", "PlayFX — PSN (com.blankhexadecimal.playfx)" |
-| Help | docs/HELP.md on GitHub | [the site's support page](https://deblanco.github.io/PlayFX/support/) (HELP.md links to the GitHub downloads) |
+| Help | [the site's help page](https://deblanco.github.io/PlayFX/help/) (docs/HELP.md), `?edition=github` | The same page with `?edition=app-store`: it hides HELP.md's GitHub-only parts (the downloads) and has no edition switch |
 | Diagnostics line and reports | "PlayFX 0.3.0 (e038cd8)" | "PlayFX 0.3.0 (e038cd8, App Store)" |
 | Architecture | arm64, macOS 13+ | arm64, macOS 13+ |
 

@@ -3,7 +3,9 @@
 Roadmap and gap list for **PlayFX** — a macOS PS5 (and PS4) Remote Play client.
 Status legend: ✅ done · 🔶 partial · ❌ not started.
 
-Last updated 2026-12-19, after **faster CI**: parallel jobs that run only for what a push changed, Rust
+Last updated 2026-12-19, after **help on the site**: `help/` is built from docs/HELP.md, with search, contents that
+follow you, keycaps and an edition switch; the app's Help opens it for its own edition from the next release.
+Before that, **faster CI**: parallel jobs that run only for what a push changed, Rust
 dependencies cached; the Swift tests stay one at a time until 11 timing-sensitive tests are fixed. Before that, **version 0.3.1**: the two fixes below for 0.3.0 users (a console that sends an odd
 session ID, Play right after pairing through PSN), in the GitHub release and the App Store build. Before that, **a session ID that doesn't fit its layout** (issue #10): PlayFXProtocol makes one
 up and goes on, as libchiaki did, instead of ending the session (PlayFXProtocol 914 tests). Before that, **review fixes for the iOS support** (rebased on main): ML's "no factor fits a
@@ -1406,6 +1408,20 @@ submodule and links StreamCore directly (no C bridge). StreamCore builds for iOS
   2026-12-19 when they shipped). **Left:** checking it against the iOS app if it sends reports too; the App Store
   badge and link once the app is live. Checked in Chrome at 1440×900 and 390×844 (built with `vite build`, four
   pages, relative URLs).
+- 🔶 **Help on the site** (2026-12-19, asked for: the help in the website, "very intuitive"; the app's link changes
+  in the next release). `help/` is built from `docs/HELP.md` at build time (`apps/site/render-help.js`, with
+  `marked`, MIT, a dev dependency only: the page ships as HTML), so the guide has one source; GitHub's anchors are
+  kept, so links into HELP.md work on both. Each `##` is a section and each `###` a question: a search bar that
+  stays at the top filters them as you type (every word must appear; matches marked, the contents follow, the
+  query in `?q=`, `/` to search, Esc to clear, an empty state pointing at Discord and e-mail), a contents sidebar
+  marks where you are (a Contents drop-down on phones), the most asked problems are one tap away, and the
+  keyboard map shows keycaps. **Editions:** `<!-- edition: github -->` / `<!-- edition: app-store -->` around
+  blocks in HELP.md (invisible on GitHub) mark what applies to one edition; the page shows one, picked with a
+  switch and remembered. The app opens `help/?edition=github` or `help/?edition=app-store`
+  (`Edition::help_url`, was HELP.md on GitHub and the support page): with an edition asked there's no switch, so
+  the App Store edition's page never shows the GitHub downloads. The home, Support, Privacy and Terms pages link
+  to it, and Pages rebuilds when HELP.md changes. Checked in Chrome at 1440 and 390 px wide: both editions, a
+  search, no results, anchors. **Left:** the app's link ships with the next release (both editions).
 - 🔶 **In-app updates through GitHub Releases** (built 2026-11-21; **not yet verified end to end**, which needs a
   release after the first one that has the updater). Tauri's updater plugin (`tauri-plugin-updater` 2.14, Rust
   only: the webview gets none of its commands) reads
@@ -1545,7 +1561,7 @@ submodule and links StreamCore directly (no C bridge). StreamCore builds for iOS
     has no updater (plugin, commands, config and UI gone), no Steady Wi-Fi (the administrator-privileges pause is
     compiled out and hidden in the UI), crash reports from MetricKit (StreamCore writes each crash diagnostic into
     an inbox in the container; `reports.rs` turns it into the same pending crash, preview and consent), its own
-    Keychain service names, Help opening the site's support page, and ", App Store" after the commit in the
+    Keychain service names, Help opening the site's help page for its edition (the support page until 2026-12-19), and ", App Store" after the commit in the
     diagnostics line and reports. Shared fixes in both editions: `macos-private-api` removed (a no-op since Tauri
     2.12.1; wry sets the transparency itself), `malloc_logger` out of the shipped library (into `pfxp` and the
     tests), `sw_vers`/`scutil` replaced by `sysctlbyname` and `SCDynamicStoreCopyComputerName`.
@@ -2094,3 +2110,5 @@ and the network console round.
    run itself and the crash check passed); `--no-upload`, then the first TestFlight build; the sandbox hardware round (haptics over USB and
    Bluetooth, microphone, pairing); a new store build with the fix for Play right after PSN pairing; then
    submit. *(P4)*
+16. **Help on the site in the next release** (built 2026-12-19): both editions' Help buttons open the site's help
+   page for their edition; after the release, check each one lands on its own edition. *(P2)*
