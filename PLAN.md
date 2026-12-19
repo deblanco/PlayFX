@@ -3,7 +3,8 @@
 Roadmap and gap list for **PlayFX** — a macOS PS5 (and PS4) Remote Play client.
 Status legend: ✅ done · 🔶 partial · ❌ not started.
 
-Last updated 2026-12-19, after **a session ID that doesn't fit its layout** (issue #10): PlayFXProtocol makes one
+Last updated 2026-12-19, after **version 0.3.1**: the two fixes below for 0.3.0 users (a console that sends an odd
+session ID, Play right after pairing through PSN), in the GitHub release and the App Store build. Before that, **a session ID that doesn't fit its layout** (issue #10): PlayFXProtocol makes one
 up and goes on, as libchiaki did, instead of ending the session (PlayFXProtocol 914 tests). Before that, **review fixes for the iOS support** (rebased on main): ML's "no factor fits a
 larger screen" reads as `streamTooLarge`; `LocalSubnet` ignores cellular and VPN interfaces; iOS restarts the sound
 after a call or a headset change; iOS dev stores stay out of backups (StreamCore 577 tests). Before that, **StreamCore builds for iOS and iPadOS** (for the separate PlayFX iOS app, which takes
@@ -1485,6 +1486,9 @@ submodule and links StreamCore directly (no C bridge). StreamCore builds for iOS
   PIN-less pairing over PSN, the remote microphone, USB DualSense haptics, RIFE as a frame-interpolation engine,
   latency profiles, why there's no picture, anonymous crash and error reports, and the Discord community; every
   suite passed in CI and in release.sh (TS 474, PlayFXProtocol 913, StreamCore 559 in both modes, Rust 123).
+  [v0.3.1](https://github.com/deblanco/PlayFX/releases/tag/v0.3.1) (2026-12-19): a PS5 whose session ID doesn't
+  fit the expected layout plays again (issue #10), Play right after pairing through PSN waits for the console on
+  the home network, and ML upscaling never makes the picture larger than the screen.
 - 🔶 **Packaging** *(built and launched; Developer ID certificate in the keychain; notarization profile `playfx` in the keychain: an App Store Connect API key, Developer access)*: bundle ID
   `dev.deblanco.playfx`, macOS 13+, hardened runtime with only the microphone entitlement,
   `NSLocalNetworkUsageDescription` (a shipped app gets its own local-network prompt, unlike dev runs from
@@ -1971,7 +1975,7 @@ and the network console round.
    1080p30 / 20 Mbps with frame interpolation filling toward the screen's rate, and a profile saved as "GTA VI" before shows as "GTA VI (saved)". *(P1)*
 5. ~~Keychain credential storage~~ (done). *(P2)*
 6. ~~Packaging + AGPL/licensing + CI, and the first public release~~ (done 2026-11-20: the repo is public and
-   [v0.1.0](https://github.com/deblanco/PlayFX/releases/tag/v0.1.0) ships the notarized DMG; v0.2.0 to v0.2.4 and v0.3.0 followed). `release.sh` now survives a notarytool
+   [v0.1.0](https://github.com/deblanco/PlayFX/releases/tag/v0.1.0) ships the notarized DMG; v0.2.0 to v0.2.4, v0.3.0 and v0.3.1 followed). `release.sh` now survives a notarytool
    status timeout and staples the `.app` too (built and tested with a fake notarytool); left: its first real run,
    at the next release. *(P4)*
 6b. **Release 0.2.4 with the updater, then verify the in-app update with 0.2.5** (built 2026-11-21, see "In-app
