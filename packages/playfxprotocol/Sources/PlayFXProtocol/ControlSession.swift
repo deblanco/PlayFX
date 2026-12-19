@@ -161,6 +161,8 @@ struct ControlEnvironment: Sendable {
     var internet = false
     var unsolicitedHeartbeatInterval = 4.95
     var randomBytes: @Sendable (_ count: Int) -> [UInt8] = secureRandomBytes
+    /// Seconds on a monotonic clock, for a made-up session ID (ctrl.md section 6.2).
+    var uptime: @Sendable () -> Double = monotonicSeconds
     /// Runs a timer's work on the session's queue after `seconds` (tests hold the work and run it themselves).
     var schedule: @Sendable (_ queue: DispatchQueue, _ seconds: Double, _ work: DispatchWorkItem) -> Void = { queue, seconds, work in
         queue.asyncAfter(deadline: .now() + max(0, seconds), execute: work)
@@ -715,17 +717,26 @@ public final class ControlSession: @unchecked Sendable {
         }
     }
 
-    /// The session ID arrived: hand-off values, then the start-up feature messages (ctrl.md section 8).
+    /// The session ID arrived: hand-off values, then the start-up feature messages (ctrl.md section 8). One that doesn't
+    /// fit its layout is replaced by a made-up one, as existing clients do (ctrl.md section 6.2), rather than ending the
+    /// session: 0.3.0 ended it and lost a console that earlier versions played on the local network and through PSN.
     private func acceptSessionID(_ raw: [UInt8]) {
-        guard let parsed = CtrlInbound.parseSessionID(raw), let context else {
+        guard let context else {
             finish(.invalidSessionID)
             return
+        }
+        let text: String
+        if let parsed = CtrlInbound.parseSessionID(raw) {
+            text = parsed.id
+        } else {
+            ProtocolLog.error("ctrl: the session ID doesn't fit its layout (\(CtrlInbound.describeSessionID(raw))); using a made-up one")
+            text = CtrlInbound.madeUpSessionID(seconds: environment.uptime(), random: environment.randomBytes(48))
         }
         sessionIDReceived = true
         startupTimer.cancel()
         let target = lock.withLock { shared.negotiated }
         let dualSense = options.dualSense ?? target.isPS5
-        let id = SessionID(value: parsed.id)
+        let id = SessionID(value: text)
         let handoff = StreamHandoff(
             consoleAddress: address, negotiatedVersion: target, crypt: context, sessionID: id,
             streamHandshakeKey: environment.randomBytes(16), consoleModel: lock.withLock { shared.model },

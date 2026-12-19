@@ -113,6 +113,13 @@ import Testing
         #expect(CtrlInbound.parseSessionID([0x4a] + Array(repeating: 0x41, count: 79)) == nil)
         #expect(CtrlInbound.parseSessionID([0x4a] + Array(repeating: 0x2f, count: 30)) == nil)
         #expect(CtrlInbound.parseSessionID([]) == nil)
+        // What the log says about one that failed: sizes and character classes, never the characters themselves.
+        #expect(CtrlInbound.describeSessionID([]) == "empty")
+        let odd = CtrlInbound.describeSessionID([0x4a] + Array("Ab+/=".utf8) + [0x00])
+        #expect(odd == "6 characters after byte 0 0x4a, 4 of them other characters, 1 unprintable")
+        #expect(!odd.contains("Ab"))
+        #expect(CtrlInbound.madeUpSessionID(seconds: 12.7, random: [0xff, 0xfe, 0xfd]) == "12//79")
+        #expect(CtrlInbound.madeUpSessionID(seconds: -1, random: []) == "0")
     }
 
     // MARK: Messages for the user

@@ -233,6 +233,10 @@ makes one up and carries on: the decimal number of seconds of a monotonic clock,
 base64 of 48 random bytes. This happens when the ID is rejected, or when nothing arrived within 10 s
 of ctrl coming up. Whether a console accepts a made-up ID is unverified (§11).
 
+**Observed (2026-12-19, a user report):** a PS5 whose sessions all ended with the session ID rejected by these
+checks, about 2 to 4 s after ctrl came up, on the local network and through PSN alike; a client with the
+fallback above had played the same console. What the console sent is not known yet.
+
 Once a session ID has been accepted (or made up), the client sends its feature messages (§8).
 
 ### 6.3 Login PIN (`0x04`, `0x8004`, `0x05`)

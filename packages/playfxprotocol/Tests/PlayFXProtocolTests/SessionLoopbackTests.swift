@@ -557,11 +557,18 @@ final class EventLog: @unchecked Sendable {
     }
 
     @Test func badAndRepeatedSessionIDs() async throws {
-        let bad = FakeSessionConsole { peer, _ in peer.sendHead(); peer.send(0x33, [0x4a, 0x41]); peer.pump() }
+        // A session ID that doesn't fit its layout is replaced by a made-up one (seconds, then base64 of 48 random
+        // bytes), and the session goes on: its heartbeat after it is answered.
+        let bad = FakeSessionConsole { peer, _ in peer.sendHead(); peer.send(0x33, [0x4a, 0x41]); peer.send(0xfe); peer.pump() }
         defer { bad.stop() }
         let log = EventLog()
-        _ = try await Self.start(bad, log: log)
-        #expect(await log.waitForEnd() == .invalidSessionID)
+        let badSession = try await Self.start(bad, log: log) { environment in
+            environment.uptime = { 42.9 }
+            environment.randomBytes = { $0 == 48 ? Array(repeating: 7, count: 48) : secureRandomBytes($0) }
+        }
+        let madeUp = "42" + Data(repeating: 7, count: 48).base64EncodedString()
+        #expect(await log.wait { $0.contains(.sessionID(SessionID(value: madeUp))) && $0.contains(.heartbeat(count: 1)) })
+        #expect(badSession.endReason == nil)
 
         // A second session ID is ignored but its counter is used: the heartbeat after it still decrypts.
         let twice = FakeSessionConsole { peer, _ in

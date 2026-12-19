@@ -183,6 +183,23 @@ enum CtrlInbound: Equatable {
         }) else { return nil }
         return (String(decoding: characters, as: UTF8.self), payload[0] == 0x4a)
     }
+
+    /// What a session ID payload that failed `parseSessionID` looks like, for the log, without its contents: its size,
+    /// byte 0, and how many of the rest are outside `A-Z a-z 0-9` (and how many of those aren't printable ASCII).
+    static func describeSessionID(_ payload: [UInt8]) -> String {
+        guard let first = payload.first else { return "empty" }
+        let rest = payload.dropFirst()
+        let other = rest.filter { !(($0 >= 0x30 && $0 <= 0x39) || ($0 >= 0x41 && $0 <= 0x5a) || ($0 >= 0x61 && $0 <= 0x7a)) }
+        let unprintable = other.filter { $0 < 0x21 || $0 > 0x7e }.count
+        return String(format: "%d characters after byte 0 0x%02x, %d of them other characters, %d unprintable",
+                      rest.count, first, other.count, unprintable)
+    }
+
+    /// A session ID made up when the console's doesn't fit its layout (ctrl.md section 6.2, as existing clients do it):
+    /// the whole seconds of a monotonic clock, then the base64 of 48 random bytes.
+    static func madeUpSessionID(seconds: Double, random: [UInt8]) -> String {
+        String(Int(max(0, seconds))) + Data(random).base64EncodedString()
+    }
 }
 
 /// Splits the bytes of the ctrl connection into the response header and then frames (ctrl.md sections 2, 5).

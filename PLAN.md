@@ -3,7 +3,8 @@
 Roadmap and gap list for **PlayFX** — a macOS PS5 (and PS4) Remote Play client.
 Status legend: ✅ done · 🔶 partial · ❌ not started.
 
-Last updated 2026-12-19, after **review fixes for the iOS support** (rebased on main): ML's "no factor fits a
+Last updated 2026-12-19, after **a session ID that doesn't fit its layout** (issue #10): PlayFXProtocol makes one
+up and goes on, as libchiaki did, instead of ending the session (PlayFXProtocol 914 tests). Before that, **review fixes for the iOS support** (rebased on main): ML's "no factor fits a
 larger screen" reads as `streamTooLarge`; `LocalSubnet` ignores cellular and VPN interfaces; iOS restarts the sound
 after a call or a headset change; iOS dev stores stay out of backups (StreamCore 577 tests). Before that, **StreamCore builds for iOS and iPadOS** (for the separate PlayFX iOS app, which takes
 this repo as a submodule): the macOS-only adapters (IOKit HID, the CoreAudio HAL, `osascript`) are behind `#if os(macOS)`,
@@ -1564,6 +1565,15 @@ submodule and links StreamCore directly (no C bridge). StreamCore builds for iOS
     way: a home-network stream dropped right after connecting in the dev build (it had no Local Network access;
     the store build streams on the home network), and the main thread spends most of its time in `nextDrawable`
     (in 0.3.0 too), still to look into.
+  - 🔶 A session ID that doesn't fit its layout (2026-12-19, GitHub issue #10): since 0.3.0 one user's PS5 ended
+    every session 2 to 4 s in with "ctrl ended: invalid session ID", on the home network and through PSN alike;
+    0.2.4 (libchiaki) played it. PlayFXProtocol ended the session when the console's `0x33` failed the layout
+    check (24 to 78 characters of `A-Z a-z 0-9`), where libchiaki made one up and went on. Now it makes one up as
+    ctrl.md §6.2 describes (monotonic seconds, then base64 of 48 random bytes) and logs, once, the payload's size,
+    byte 0 and how many characters are outside the layout (never the characters). Tests: the loopback session goes
+    on with the made-up ID and answers the next heartbeat; the log text and the made-up form (PlayFXProtocol 914
+    tests, 97.9% lines). Left: the user's next log, to learn what the console sends and whether it takes a made-up
+    ID (ctrl.md §11); no console here sends such an ID.
   - ✅ Play right after pairing through PSN (2026-12-19): PSN pairing wakes a PS5 in rest, and discovery calls it
     ready at once, but for about 30 s its Remote Play port refuses connections (TCP RST). Play went to the home
     network, was refused within a second ("didn't answer"), and fell back to PSN, which took 41 s or failed. A
