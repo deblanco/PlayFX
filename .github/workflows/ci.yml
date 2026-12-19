@@ -1,5 +1,9 @@
 # Build and check all three languages on every push and pull request. Each package keeps line and
 # function coverage at or above 80% (CLAUDE.md); the coverage commands fail below that.
+#
+# Speed: the checks run as parallel jobs, each only when a file it depends on changed (the `changes` job decides;
+# a skipped job counts as passed, and workflow_dispatch runs everything). Rust keeps its dependencies cached.
+# SwiftPM rebuilds from file dates, which every checkout renews, so its build folders aren't cached.
 name: CI
 
 on:
@@ -12,38 +16,99 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      protocol: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.protocol == 'true' }}
+      streamcore: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.streamcore == 'true' }}
+      web: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.web == 'true' }}
+      rust: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.rust == 'true' }}
+      appstore: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.appstore == 'true' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            protocol:
+              - .github/workflows/ci.yml
+              - packages/playfxprotocol/**
+            streamcore:
+              - .github/workflows/ci.yml
+              - packages/playfxprotocol/**
+              - packages/streamcore/**
+            web:
+              - .github/workflows/ci.yml
+              - package.json
+              - bun.lock
+              - apps/desktop/*
+              - apps/desktop/src/**
+            rust: &rust
+              - .github/workflows/ci.yml
+              - package.json
+              - bun.lock
+              - apps/desktop/*
+              - apps/desktop/src/**
+              - apps/desktop/src-tauri/**
+              - packages/playfxprotocol/**
+              - packages/streamcore/**
+            appstore:
+              - *rust
+              - scripts/release-appstore.sh
+              - scripts/test-release-appstore.sh
+
+  # Our own Remote Play protocol package, which StreamCore builds on.
+  protocol:
+    needs: changes
+    if: needs.changes.outputs.protocol == 'true'
     runs-on: macos-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
-      # Our own Remote Play protocol package, which StreamCore builds on, so it runs first.
       - name: PlayFXProtocol tests and coverage
-        run: packages/playfxprotocol/scripts/coverage.sh --no-parallel
+        id: tests
+        run: packages/playfxprotocol/scripts/coverage.sh
 
-      # One test at a time: on a runner the log then names the test that fails or crashes.
-      - name: Swift tests and coverage
-        run: packages/streamcore/scripts/coverage.sh --no-parallel
+      # Parallel tests don't say which test crashed the run. This only names it: the job has already failed.
+      - name: Name the failing test (one at a time; the job stays failed)
+        if: failure() && steps.tests.outcome == 'failure'
+        run: packages/playfxprotocol/scripts/test.sh --no-parallel
 
       - name: Crash reports
         if: failure()
-        run: |
-          for f in ~/Library/Logs/DiagnosticReports/*.ips; do
-            [ -f "$f" ] || continue
-            echo "== $f"
-            python3 - "$f" <<'PY'
-          import json, sys
-          lines = open(sys.argv[1]).read().split("\n", 1)
-          report = json.loads(lines[1])
-          print(report.get("exception"), report.get("termination", {}).get("indicator"))
-          images = report.get("usedImages", [])
-          thread = report["threads"][report.get("faultingThread", 0)]
-          for frame in thread["frames"][:30]:
-              image = images[frame["imageIndex"]].get("name", "?") if frame.get("imageIndex") is not None else "?"
-              print(f'  {image:32} {frame.get("symbol", hex(frame.get("imageOffset", 0)))}')
-          PY
-          done
+        run: scripts/ci-crash-reports.sh
+
+  streamcore:
+    needs: changes
+    if: needs.changes.outputs.streamcore == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Swift tests and coverage
+        id: tests
+        run: packages/streamcore/scripts/coverage.sh
+
+      # Parallel tests don't say which test crashed the run. This only names it: the job has already failed.
+      - name: Name the failing test (one at a time; the job stays failed)
+        if: failure() && steps.tests.outcome == 'failure'
+        run: packages/streamcore/scripts/test.sh --no-parallel
+
+      - name: Crash reports
+        if: failure()
+        run: scripts/ci-crash-reports.sh
+
+  # tsc, ESLint and vitest need no Mac.
+  web:
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
 
       - uses: oven-sh/setup-bun@v2
 
@@ -53,29 +118,11 @@ jobs:
       - name: TypeScript (tsc, ESLint, vitest + coverage)
         run: bun run --cwd apps/desktop check
 
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: llvm-tools-preview, clippy
-
-      - uses: taiki-e/install-action@cargo-llvm-cov
-
-      # Tauri embeds the built web UI, so the Rust crate needs it to compile.
-      - name: Build the web UI
-        run: bun run --cwd apps/desktop build
-
-      - name: Clippy
-        working-directory: apps/desktop/src-tauri
-        run: cargo clippy --all-targets -- -D warnings
-
-      - name: Rust tests and coverage
-        run: bun run --cwd apps/desktop coverage:rust
-
-  # The Mac App Store edition (docs/APP_STORE.md), next to `check`: the store feature set (no updater, no Steady
-  # Wi-Fi, MetricKit crash reports) must build without warnings and keep its own coverage, and the store release
-  # script's checks are tested with a fake keychain and altool (no certificates, profile or Apple account here).
-  appstore:
+  rust:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: macos-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -93,6 +140,49 @@ jobs:
           components: llvm-tools-preview, clippy
 
       - uses: taiki-e/install-action@cargo-llvm-cov
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+          key: github
+
+      - name: Clippy
+        working-directory: apps/desktop/src-tauri
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Rust tests and coverage
+        run: bun run --cwd apps/desktop coverage:rust
+
+  # The Mac App Store edition (docs/APP_STORE.md): the store feature set (no updater, no Steady Wi-Fi, MetricKit
+  # crash reports) must build without warnings and keep its own coverage, and the store release script's checks are
+  # tested with a fake keychain and altool (no certificates, profile or Apple account here).
+  appstore:
+    needs: changes
+    if: needs.changes.outputs.appstore == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Install JavaScript dependencies
+        run: bun install --frozen-lockfile
+
+      # Tauri embeds the built web UI, so the Rust crate needs it to compile.
+      - name: Build the web UI
+        run: bun run --cwd apps/desktop build
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools-preview, clippy
+
+      - uses: taiki-e/install-action@cargo-llvm-cov
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+          key: appstore
 
       - name: Clippy (App Store edition)
         working-directory: apps/desktop/src-tauri
