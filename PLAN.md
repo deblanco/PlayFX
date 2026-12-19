@@ -3,7 +3,10 @@
 Roadmap and gap list for **PlayFX** — a macOS PS5 (and PS4) Remote Play client.
 Status legend: ✅ done · 🔶 partial · ❌ not started.
 
-Last updated 2026-12-19, after **help on the site**: `help/` is built from docs/HELP.md, with search, contents that
+Last updated 2026-12-19, after **the game sound kept when the mic opens** (issue #11): turning the mic on with
+Bluetooth headphones, an HDMI screen or wired earphones changed the output device's format, and macOS stopped the
+sound engine for good; `AudioPlayer` now starts it again on the device's new format (StreamCore 578 tests, 89.9% lines in VM mode).
+Before that, **help on the site**: `help/` is built from docs/HELP.md, with search, contents that
 follow you, keycaps and an edition switch; the app's Help opens it for its own edition from the next release.
 Before that, **faster CI**: parallel jobs that run only for what a push changed, Rust
 dependencies cached; the Swift tests stay one at a time until 11 timing-sensitive tests are fixed. Before that, **version 0.3.1**: the two fixes below for 0.3.0 users (a console that sends an odd
@@ -695,6 +698,15 @@ Work items:
   stays in the corner after the HUD hides. Permission denied / no input explain what to do. The app's
   `Info.plist` carries the usage description (macOS kills apps that touch the mic without one; StreamCore
   refuses instead when it's missing). No echo cancellation yet (chiaki-ng's speex path) — use headphones.
+  Issue #11 (2026-12-19): with Bluetooth headphones, an HDMI screen or wired earphones, turning the mic on cut all
+  the game's sound until the stream restarted. Opening the mic changes the output device's format (a Bluetooth
+  headset drops to its 16 kHz headset mode; the log showed "Microphone on (16000 Hz)"), and macOS then stops the
+  output's `AVAudioEngine` and posts `AVAudioEngineConfigurationChange`, which only the iOS build listened for.
+  `AudioPlayer` now restarts the engine on that notice while playing, relinking the mixer to the output's new
+  format. Reproduced on the Mac by changing the speakers' sample rate under a playing stream: before, the engine
+  stayed stopped even when the rate went back; after, the real `AudioPlayer` logged "restarted" for both changes
+  (a throwaway test; the speakers left at 48 kHz). Unit test with a stand-in for CoreAudio. Left: the mic with
+  Bluetooth headphones on a console (section 4, 7e).
 - ✅ **Keyboard-as-controller** for testing (done — see §1). Possible follow-ups: on-screen touch
   pad overlay, remappable keys.
 - ⛔ **Keyboard text passthrough** (built, but switched off — blocked by the console): the UI and plumbing
@@ -2049,6 +2061,11 @@ and the network console round.
    main thread busy and idle, shows what the lane bought — or doesn't, in which case the input leg wasn't the
    bottleneck and raw HID input (bypassing GameController entirely, the way the USB haptics output does) isn't
    worth its cost. *(P1)*
+7e. **On the console: the mic with Bluetooth headphones** (issue #11, fixed 2026-12-19, reproduced and checked only
+   by changing the speakers' sample rate): with the headphones as the Mac's output and input, turn the mic on
+   mid-stream; the game sound comes back within a second (in the headset's lower-quality call mode, which macOS
+   imposes while its mic is open) and the log reads "Sound output: restarted after the device's format
+   changed". The same with an HDMI screen and with wired earphones. *(P1)*
 8. Smaller follow-ups: ~~the Wi-Fi stall warning~~ (done 2026-11-20, from AirDrop's state, and from the stall
    itself in the frames' arrival; left: seeing the second on a live stream with AWDL on); ~~the worst-tile
    quality score (from PushFPS)~~ (done 2026-11-20); ~~the 50 fps cadence~~ (done 2026-11-20 in unit tests; a

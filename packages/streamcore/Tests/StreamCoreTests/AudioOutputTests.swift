@@ -99,6 +99,41 @@ import Testing
         fake.changed?() // stopped: nothing to follow
         #expect(fake.set == [2])
     }
+
+    /// macOS stops the engine when its device's format changes (a Bluetooth headset going into headset mode as the
+    /// microphone opens): while playing the player starts it again, then stops listening once gone (issue #11). A
+    /// stand-in takes the restart, so no real output is touched.
+    @Test func playerRestartsAfterTheDevicesFormatChanges() {
+        final class Fake {
+            var changed: (() -> Void)?
+            var watching = 0
+            var restarts = 0
+            var status = noErr
+        }
+        let fake = Fake()
+        var devices = OutputDevices(systemDefault: { 1 }, watchDefault: { _ in {} }, setDevice: { _, _ in noErr })
+        devices.watchEngine = { _, changed in
+            fake.watching += 1
+            fake.changed = changed
+            return { fake.watching -= 1 }
+        }
+        devices.restart = { _ in fake.restarts += 1; return fake.status }
+        var player: AudioPlayer? = AudioPlayer(devices: devices)
+        #expect(fake.watching == 1)
+        fake.changed?() // not playing yet: nothing to restart
+        #expect(fake.restarts == 0)
+        player?.configure(channels: 2, sampleRate: 48000)
+        fake.changed?()
+        #expect(fake.restarts == 1)
+        fake.status = -1 // the device is still switching: logged, and the next change tries again
+        fake.changed?()
+        #expect(fake.restarts == 2)
+        player?.stop()
+        fake.changed?() // stopped: left alone
+        #expect(fake.restarts == 2)
+        player = nil
+        #expect(player == nil && fake.watching == 0)
+    }
 }
 
 extension Serial {
