@@ -1294,8 +1294,9 @@ in a normal tab). StreamCore keeps its iOS target in `Package.swift`, but nothin
   operator details) and hola@blankhexadecimal.com; the footer and copyright moved to the company too. The privacy
   policy was written from the code: the Keychain and settings stores (StreamCore, playfx-ios `Library.swift`), PSN,
   the STUN servers (Google's and Moonlight's) and UPnP for internet play, the Mac updater's GitHub checks, and the
-  reports Worker. **Left:** the error reports section describes the reports as the Worker takes them, ahead of the
-  apps sending them; check it when they ship. A lawyer's read of both legal pages before submission; the App Store
+  reports Worker. The error reports section follows the Mac app's reports (asked each time unless "Send reports
+  automatically" is on, a preview of exactly what's sent, crashes and Send report… with a description; updated
+  2026-12-19 when they shipped). **Left:** checking it against the iOS app if it sends reports too, a lawyer's read of both legal pages before submission; the App Store
   badge and link once the app is live. Checked in Chrome at 1440×900 and 390×844 (built with `vite build`, four
   pages, relative URLs).
 - 🔶 **In-app updates through GitHub Releases** (built 2026-11-21; **not yet verified end to end**, which needs a
@@ -1853,4 +1854,4 @@ and the network console round.
    the app on the console, and the provenance and risk page. *(P4)*
 12. **App Store submission of the iPhone and iPad app**: ~~the site's Support, Privacy policy and Terms of use pages~~
    (done 2026-12-18); left: a lawyer's read of the legal pages, the privacy policy's error reports section checked
-   against the apps once they send reports, and the App Store badge on the site once the app is live. *(P4)*
+   against the iOS app if it sends reports, and the App Store badge on the site once the app is live. *(P4)*
