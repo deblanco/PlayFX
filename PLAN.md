@@ -3,7 +3,8 @@
 Roadmap and gap list for **PlayFX** — a macOS PS5 (and PS4) Remote Play client.
 Status legend: ✅ done · 🔶 partial · ❌ not started.
 
-Last updated 2026-12-20, after **version 0.3.2**: the game sound kept when the mic opens with headphones or another
+Last updated 2026-12-23, after **the Mac App Store edition going live**: 0.3.1 is on sale (released 2026-12-23), the
+README and Help link to it, and 0.3.2 (the issue #11 sound fix) is built for the store. Before that, 2026-12-20, **version 0.3.2**: the game sound kept when the mic opens with headphones or another
 output (issue #11), and the app's Help opening the new help page on the site, in the GitHub release (not the App
 Store build). Before that, 2026-12-19, **the review fixes for the game sound kept when the mic opens**: the restart runs off
 AVAudioEngine's notification queue (restarting or freeing the engine there can deadlock), takes the output's new
@@ -1524,7 +1525,7 @@ submodule and links StreamCore directly (no C bridge). StreamCore builds for iOS
   [v0.3.1](https://github.com/deblanco/PlayFX/releases/tag/v0.3.1) (2026-12-19): a PS5 whose session ID doesn't
   fit the expected layout plays again (issue #10), Play right after pairing through PSN waits for the console on
   the home network, and ML upscaling never makes the picture larger than the screen.
-  [v0.3.2](https://github.com/deblanco/PlayFX/releases/tag/v0.3.2) (2026-12-20, GitHub only): the game sound
+  [v0.3.2](https://github.com/deblanco/PlayFX/releases/tag/v0.3.2) (2026-12-20 on GitHub; uploaded to the Mac App Store 2026-12-23): the game sound
   comes back when the mic opens with Bluetooth headphones, an HDMI screen or wired earphones (issue #11), and Help
   opens the searchable help page on the site.
 - 🔶 **Packaging** *(built and launched; Developer ID certificate in the keychain; notarization profile `playfx` in the keychain: an App Store Connect API key, Developer access)*: bundle ID
@@ -1617,11 +1618,12 @@ submodule and links StreamCore directly (no C bridge). StreamCore builds for iOS
     the transparent web view in both release builds. The MetricKit check: `kill -SEGV` on the `--dev` app, and
     at the next launch the diagnostic was in the inbox within seconds and a pending crash 30 s later
     (`EXC_CRASH SIGSEGV`, 21 threads, images by UUID), so the fixture's keys match a real one.
-  - Left: the Apple Distribution and Mac Installer Distribution certificates, the App ID and the Mac App Store
-    Connect profile; the App Store Connect setup and a Team API key stored in the keychain; the first TestFlight upload (and confirming altool's
-    flags on it); a look at the store window with the screen unlocked; the hardware round in the sandbox
-    (DualSense haptics over USB and Bluetooth, the microphone, pairing into the store keychain items); the
-    listing's own steps (kept in private notes).
+  - ✅ Live on the Mac App Store (2026-12-23): [0.3.1](https://apps.apple.com/app/id6849281124), checked in the US,
+    Spanish, UK, French and German stores; the README and Help link to it. 0.3.2 (build 20261223.1708) is uploaded
+    with the issue #11 sound fix: `--dev --run` started sandboxed, both editions' gates passed (StreamCore 578
+    tests, TS 482, Rust 138 and 120), and the built app passed its checks.
+  - Left: a look at the store window with the screen unlocked; the hardware round in the sandbox (DualSense
+    haptics over USB and Bluetooth, the microphone, pairing into the store keychain items).
   - ✅ The listing (2026-12-19): set up in App Store Connect with `asc`, the distribution certificates and the
     profile made through the API, and the first store build (0.3.0) uploaded with `release-appstore.sh`. The
     listing's texts, status and remaining steps are kept in private notes, not in this public repo. Seen on the
@@ -2130,11 +2132,9 @@ and the network console round.
 14. **App Store submission of the iPhone and iPad app**: ~~the site's Support, Privacy policy and Terms of use pages~~
    (done 2026-12-18); left: the privacy policy's error reports section checked
    against the iOS app if it sends reports, and the App Store badge on the site once the app is live. *(P4)*
-15. **The Mac App Store edition** (built 2026-12-19, see P4 "Two editions" and docs/APP_STORE.md): the one-time
-   setup in the Apple Developer portal and App Store Connect (certificates, App ID, profile, agreements, API
-   key); the manual checklist `scripts/release-appstore.sh --dev --run` prints, with the screen unlocked (the
-   run itself and the crash check passed); `--no-upload`, then the first TestFlight build; the sandbox hardware round (haptics over USB and
-   Bluetooth, microphone, pairing); a new store build with the fix for Play right after PSN pairing; then
-   submit. *(P4)*
+15. **The Mac App Store edition** (live since 2026-12-23 with 0.3.1; 0.3.2 uploaded; see P4 "Two editions" and
+   docs/APP_STORE.md): left, the manual checklist `scripts/release-appstore.sh --dev --run` prints, with the
+   screen unlocked (the run itself and the crash check passed), and the sandbox hardware round (haptics over USB
+   and Bluetooth, microphone, pairing). *(P4)*
 16. **Help on the site in the next release** (built 2026-12-19): both editions' Help buttons open the site's help
    page for their edition; after the release, check each one lands on its own edition. *(P2)*

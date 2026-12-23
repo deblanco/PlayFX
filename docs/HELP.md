@@ -20,11 +20,13 @@ PlayFX plays your PlayStation 5 or PlayStation 4 on your Mac. It isn't made by S
 PlayFX comes in two editions with the same streaming, picture, sound and controllers. Where this guide differs
 between them, it says which one it means:
 
-- **The GitHub edition** updates itself (see [Updating PlayFX](#updating-playfx)) and has
+- **The GitHub edition**, free from [Releases](https://github.com/deblanco/PlayFX/releases), updates itself (see
+  [Updating PlayFX](#updating-playfx)) and has
   [Steady Wi-Fi](#what-is-steady-wi-fi-and-why-does-it-ask-for-my-password).
-- **The App Store edition** is sandboxed like every App Store app, and updated by the App Store. It has no
-  Steady Wi-Fi (an App Store app can't pause AirDrop and Handoff), and it keeps its data in its own container
-  (see [What PlayFX stores, and where](#what-playfx-stores-and-where)).
+- **The App Store edition**, paid, from the [Mac App Store](https://apps.apple.com/app/id6849281124), is sandboxed
+  like every App Store app, and updated by the App Store. It has no Steady Wi-Fi (an App Store app can't pause
+  AirDrop and Handoff), and it keeps its data in its own container (see
+  [What PlayFX stores, and where](#what-playfx-stores-and-where)).
 
 The diagnostics line in **Settings › Diagnostics** says which one you have: the App Store edition's says
 "App Store" after the build, for example "PlayFX 0.3.0 (e038cd8, App Store)". The two editions are separate apps

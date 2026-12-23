@@ -57,9 +57,9 @@ PlayFX comes in two editions with the same streaming, picture, sound and control
 
 - **Free, from GitHub:** the DMG below. It updates itself from GitHub Releases (see [Updating](#updating)) and has
   Steady Wi-Fi.
-- **Paid, from the Mac App Store:** sandboxed, updated by the App Store, and without Steady Wi-Fi (an App Store
-  app can't pause AirDrop and Handoff; [Help](docs/HELP.md#what-is-steady-wi-fi-and-why-does-it-ask-for-my-password)
-  says how to turn them off by hand). Not out yet: its link goes here when it's live.
+- **Paid, from the [Mac App Store](https://apps.apple.com/app/id6849281124):** sandboxed, updated by the App Store,
+  and without Steady Wi-Fi (an App Store app can't pause AirDrop and Handoff;
+  [Help](docs/HELP.md#what-is-steady-wi-fi-and-why-does-it-ask-for-my-password) says how to turn them off by hand).
 
 The two are separate apps to macOS, each with its own settings, pairing and sign-in. Both are called PlayFX, so
 keep one of them in Applications. How the App Store edition is built and released:
