@@ -3,7 +3,8 @@
 Roadmap and gap list for **PlayFX** — a macOS PS5 (and PS4) Remote Play client.
 Status legend: ✅ done · 🔶 partial · ❌ not started.
 
-Last updated 2026-12-23, after **the Mac App Store edition going live**: 0.3.1 is on sale (released 2026-12-23), the
+Last updated 2026-12-24, after **Game Mode stated in Info.plist** (`LSSupportsGameMode`): full screen already turned
+it on through the games category. Before that, 2026-12-23, **the Mac App Store edition going live**: 0.3.1 is on sale (released 2026-12-23), the
 README and Help link to it, and 0.3.2 (the issue #11 sound fix) is built for the store. Before that, 2026-12-20, **version 0.3.2**: the game sound kept when the mic opens with headphones or another
 output (issue #11), and the app's Help opening the new help page on the site, in the GitHub release (not the App
 Store build). Before that, 2026-12-19, **the review fixes for the game sound kept when the mic opens**: the restart runs off
@@ -779,6 +780,11 @@ Work items:
   HUD button and double-click on the video toggle native fullscreen (Rust `toggle_fullscreen`, reading
   the window's real state); the cursor auto-hides after 5 s without mouse movement while streaming and
   comes back on any movement, never while the settings are open. Verified live on the PS5.)*
+- ✅ **Game Mode** (2026-12-24, requested): macOS turns it on while PlayFX is in full screen and in front (priority
+  on the CPU and GPU, Bluetooth pads and headphones sampled twice as often). `LSSupportsGameMode` in `Info.plist`
+  (macOS 26+; both editions) now says so outright; the games category alone already did it. Checked with
+  `xcrun gamepolicyctl game-mode status` on macOS 27.2.1, dev builds, no stream: off in a window, on within about 1 s
+  of full screen, with the key and without it. Not measured: what it does for the delay.
 - ✅ **Credential storage hardening**: pairing keys and the PSN account ID live in a native secret store —
   the Keychain in release builds, a 0600 file in development (`~/.config/psrp/playfx-secrets.json`, or
   `$PSRP_SECRET_FILE`; an unsigned build would get a Keychain prompt after every rebuild) — through
@@ -2138,3 +2144,5 @@ and the network console round.
    and Bluetooth, microphone, pairing). *(P4)*
 16. **Help on the site in the next release** (built 2026-12-19): both editions' Help buttons open the site's help
    page for their edition; after the release, check each one lands on its own edition. *(P2)*
+17. ~~Game Mode stated in Info.plist~~ (done 2026-12-24); optional, on the console: whether it lowers the delay with a
+   Bluetooth pad (`POST /latency-test` sends its presses itself, so it can't see that part). *(P2)*
