@@ -82,6 +82,9 @@ Pairing lets the console trust this Mac. You do it once per console.
 Press **Play**. If the console is in rest mode, PlayFX wakes it first. When you press **Stop**, PlayFX
 asks whether to put the console in rest mode or leave it on.
 
+**Play in full screen** (double-click the video): on macOS 14 or later, the Mac turns on Game Mode, which cuts
+the delay of Bluetooth controllers and headphones.
+
 ### Playing over the internet
 
 Once a PS5 is paired and you're signed in, you can play it away from home. **Connect** on the home screen
